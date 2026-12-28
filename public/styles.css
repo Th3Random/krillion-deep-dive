@@ -408,9 +408,9 @@ input:focus-visible {
 
 .z-sun { background: linear-gradient(90deg, #45d1c0, #2396b2); }
 .z-twi { background: linear-gradient(90deg, #1b7fa3, #11517d); }
-.z-mid { background: linear-gradient(90deg, #0d3b66, #0a2444); }
-.z-aby { background: linear-gradient(90deg, #0a1f36, #081526); }
-.z-had { background: linear-gradient(90deg, #081421, #ff6b5a); }
+.z-mid { background: linear-gradient(90deg, #1b6ea1, #144d7a); }
+.z-aby { background: linear-gradient(90deg, #1d5785, #143c63); }
+.z-had { background: linear-gradient(90deg, #1c3a57, #ff6b5a); }
 
 .zone-name {
   font-weight: 600;
@@ -1414,6 +1414,37 @@ input:focus-visible {
   border-color: var(--gold);
   background: rgba(245, 201, 107, 0.18);
   transform: scale(1.06);
+}
+
+/* ==================== REVEAL TIER ACCENTS & STATUS ==================== */
+.daily-status {
+  margin: 14px 0 0;
+  font-family: var(--font-mono);
+  font-size: 0.82rem;
+  color: var(--seafoam);
+}
+
+.reveal-panel[data-tier='plankton']   { border-left: 4px solid var(--t-plankton); }
+.reveal-panel[data-tier='too_clever'] { border-left: 4px solid var(--t-too_clever); }
+.reveal-panel[data-tier='schooler']   { border-left: 4px solid var(--t-schooler); }
+.reveal-panel[data-tier='rare']       { border-left: 4px solid var(--t-rare); }
+.reveal-panel[data-tier='deep_cut']   { border-left: 4px solid var(--t-deep_cut); }
+.reveal-panel[data-tier='krillion']   {
+  border-left: 4px solid var(--t-krillion);
+  background: linear-gradient(135deg, rgba(245, 201, 107, 0.14), rgba(3, 15, 25, 0.86));
+}
+.reveal-panel[data-tier='miss']       { border-left: 4px solid rgba(255, 255, 255, 0.32); }
+
+.reveal-panel[data-tier='plankton'] .reveal-tier   { color: var(--t-plankton); }
+.reveal-panel[data-tier='too_clever'] .reveal-tier { color: var(--t-too_clever); }
+.reveal-panel[data-tier='schooler'] .reveal-tier   { color: var(--t-schooler); }
+.reveal-panel[data-tier='rare'] .reveal-tier       { color: var(--t-rare); }
+.reveal-panel[data-tier='deep_cut'] .reveal-tier   { color: var(--t-deep_cut); }
+.reveal-panel[data-tier='krillion'] .reveal-tier   { color: var(--t-krillion); }
+
+.answer-input.is-checking {
+  border-color: var(--seafoam);
+  opacity: 0.82;
 }
 
 /* ==================== RESPONSIVE ==================== */

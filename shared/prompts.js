@@ -443,8 +443,8 @@ export const PROMPTS = [
     hint: 'Hot sand deserts, rocky plateaus, or polar deserts.',
     timerSeconds: 25,
     featuredKrillion: {
-      answer: 'Namib',
-      funFact: 'Stretching along Namibia’s coast, it is Earth’s oldest desert — over 55 million years old.',
+      answer: 'Dasht-e Lut',
+      funFact: "Iran's Dasht-e Lut holds the highest satellite-recorded land surface temperature on Earth: 70.7 °C (159.3 °F).",
     },
     verifier: {
       type: 'wikidata',

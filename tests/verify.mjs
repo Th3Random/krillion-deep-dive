@@ -20,6 +20,7 @@ import {
   matchCuratedOrLearned,
   normalizeAnswer,
 } from '../shared/matcher.js';
+import { extractAiText } from '../shared/verifiers.js';
 
 import { onRequestGet as healthGet } from '../functions/api/health.js';
 import { onRequestGet as metaGet } from '../functions/api/meta.js';
@@ -84,6 +85,11 @@ for (const p of PROMPTS) {
   }
   assert.ok(p.featuredKrillion?.answer, `Prompt ${p.id} missing featuredKrillion.answer`);
   assert.ok(p.featuredKrillion?.funFact, `Prompt ${p.id} missing featuredKrillion.funFact`);
+  const fkMatch = p.answers.find(
+    (ans) => ans.label.toLowerCase() === p.featuredKrillion.answer.toLowerCase()
+  );
+  assert.ok(fkMatch, `Prompt ${p.id} featuredKrillion "${p.featuredKrillion.answer}" missing from curated answers`);
+  assert.equal(fkMatch.tier, 'krillion', `Prompt ${p.id} featuredKrillion "${p.featuredKrillion.answer}" must be krillion tier`);
 
   if (p.constraints) {
     for (const ans of p.answers) {
@@ -117,9 +123,14 @@ assert.equal(matchCuratedOrLearned('BLUE FOOTED BOOBY', birdPrompt)?.canonicalLa
 const zPrompt = PROMPT_MAP.get('word-starts-z');
 assert.equal(matchCuratedOrLearned('aebra', zPrompt), null);
 
-// Rarity blending shifts upward when everyone picks a formerly rare answer
+// Rarity blending preserves base tiers on small samples and shifts with real crowd data
+const freshSchooler = computeBlendedTier('schooler', 1, 1);
 const freshRare = computeBlendedTier('rare', 1, 1);
+const freshDeepCut = computeBlendedTier('deep_cut', 1, 1);
 const crowdedRare = computeBlendedTier('rare', 90, 100);
+assert.equal(freshSchooler.tierId, 'schooler', 'First schooler pick must score as schooler');
+assert.equal(freshRare.tierId, 'rare', 'First rare pick must score as rare');
+assert.equal(freshDeepCut.tierId, 'deep_cut', 'First deep_cut pick must score as deep_cut');
 assert.ok(
   freshRare.points > crowdedRare.points,
   `Expected crowded pick (${crowdedRare.points}) to score less than fresh rare pick (${freshRare.points})`
@@ -287,15 +298,32 @@ function createMockD1() {
       return { results: [], success: true };
     }
     if (clean.startsWith('SELECT COUNT(*) AS higher_count FROM leaderboard')) {
-      const [dive_key, total_points] = params;
-      const higher = [...tables.leaderboard.values()].filter(
-        (r) => r.dive_key === dive_key && r.total_points > total_points
-      ).length;
+      let higher = 0;
+      if (clean.includes("WHERE mode = 'endless'")) {
+        const [total_points] = params;
+        higher = [...tables.leaderboard.values()].filter(
+          (r) => r.mode === 'endless' && r.total_points > total_points
+        ).length;
+      } else if (clean.includes("WHERE mode != 'endless'")) {
+        const [total_points] = params;
+        higher = [...tables.leaderboard.values()].filter(
+          (r) => r.mode !== 'endless' && r.total_points > total_points
+        ).length;
+      } else {
+        const [dive_key, total_points] = params;
+        higher = [...tables.leaderboard.values()].filter(
+          (r) => r.dive_key === dive_key && r.total_points > total_points
+        ).length;
+      }
       return { results: [{ higher_count: higher }], success: true };
     }
     if (clean.startsWith('SELECT id, dive_key, mode, pack_id, diver_name')) {
       let rows = [...tables.leaderboard.values()];
-      if (clean.includes('WHERE dive_key = ?')) {
+      if (clean.includes("WHERE mode = 'endless'")) {
+        rows = rows.filter((r) => r.mode === 'endless');
+      } else if (clean.includes("WHERE mode != 'endless'")) {
+        rows = rows.filter((r) => r.mode !== 'endless');
+      } else if (clean.includes('WHERE dive_key = ?')) {
         rows = rows.filter((r) => r.dive_key === params[0]);
       }
       rows.sort(
@@ -562,6 +590,57 @@ const lbList = await (
 assert.equal(lbList.dbBound, true);
 assert.equal(lbList.entries.length, 1);
 assert.equal(lbList.entries[0].diverName, 'Captain Test');
+
+// Test extractAiText pre-parsed object handling
+assert.deepEqual(
+  JSON.parse(extractAiText({ response: { valid: true, canonical: 'Narwhal', tier: 'too_clever', note: 'Sea unicorn' } })),
+  { valid: true, canonical: 'Narwhal', tier: 'too_clever', note: 'Sea unicorn' }
+);
+
+// Test Endless mode judging & leaderboard scope separation
+const eFirst = PROMPT_MAP.get(endless.prompts[0].id);
+const eJudge = await (
+  await judgePost({
+    request: makeJsonReq('https://example.pages.dev/api/judge', 'POST', {
+      sessionId: endless.sessionId,
+      promptId: eFirst.id,
+      answer: eFirst.answers[0].label,
+    }),
+    env: envBound,
+  })
+).json();
+assert.equal(eJudge.accepted, true);
+
+const ePost = await (
+  await lbPost({
+    request: makeJsonReq('https://example.pages.dev/api/leaderboard', 'POST', {
+      sessionId: endless.sessionId,
+      diverName: 'Endless Ace',
+      diverBadge: 'squid',
+    }),
+    env: envBound,
+  })
+).json();
+assert.equal(ePost.saved, true);
+assert.equal(ePost.rank, 1);
+
+const lbAllTime = await (
+  await lbGet({
+    request: makeJsonReq('https://example.pages.dev/api/leaderboard?scope=all_time'),
+    env: envBound,
+  })
+).json();
+assert.ok(lbAllTime.entries.every((e) => e.mode !== 'endless'), 'all_time must exclude endless entries');
+assert.equal(lbAllTime.entries.length, 1);
+
+const lbEndless = await (
+  await lbGet({
+    request: makeJsonReq('https://example.pages.dev/api/leaderboard?scope=endless'),
+    env: envBound,
+  })
+).json();
+assert.equal(lbEndless.entries.length, 1);
+assert.equal(lbEndless.entries[0].diverName, 'Endless Ace');
 
 // Graceful unbound mode (no DB, no AI)
 const unboundHealth = await (await healthGet({ env: {} })).json();

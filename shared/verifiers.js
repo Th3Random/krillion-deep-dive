@@ -5,16 +5,20 @@
 import { TIERS, checkConstraints, normalizeAnswer } from './matcher.js';
 
 const AI_MODELS = [
-  '@cf/google/gemma-4-26b-a4b-it',
+  '@cf/meta/llama-3.3-70b-instruct-fp8-fast',
   '@cf/meta/llama-3.1-8b-instruct',
+  '@cf/google/gemma-4-26b-a4b-it',
 ];
 
 const USER_AGENT = 'KrillionDeepDive/1.0 (https://pages.dev)';
 
-function extractAiText(result) {
+export function extractAiText(result) {
   if (!result) return '';
   if (typeof result === 'string') return result;
   if (typeof result.response === 'string') return result.response;
+  if (result.response && typeof result.response === 'object') {
+    return JSON.stringify(result.response);
+  }
   if (
     Array.isArray(result.choices) &&
     result.choices[0]?.message?.content
@@ -26,6 +30,9 @@ function extractAiText(result) {
     }
   }
   if (typeof result.result?.response === 'string') return result.result.response;
+  if (result.result?.response && typeof result.result.response === 'object') {
+    return JSON.stringify(result.result.response);
+  }
   return '';
 }
 
@@ -70,7 +77,7 @@ export async function verifyWithWorkersAI(env, prompt, rawAnswer) {
     '- deep_cut: obscure specialist/trivia buff answer',
     '- krillion: astonishingly rare, real, delightful answer',
     'Reply ONLY with a single JSON object (no markdown, no extra prose):',
-    '{"valid":true|false,"canonical":"Proper Capitalized Name","tier":"plankton"|"too_clever"|"schooler"|"rare"|"deep_cut"|"krillion","note":"max 105 chars fun fact or short rejection reason"}',
+    '{"valid":true|false,"canonical":"Proper Capitalized Name","tier":"plankton"|"too_clever"|"schooler"|"rare"|"deep_cut"|"krillion","note":"1 crisp fun-fact sentence (8-18 words, max 105 chars) or brief rejection reason"}',
   ].join('\n');
 
   const userPrompt = [
@@ -89,7 +96,7 @@ export async function verifyWithWorkersAI(env, prompt, rawAnswer) {
           { role: 'system', content: systemPrompt },
           { role: 'user', content: userPrompt },
         ],
-        max_tokens: 140,
+        max_tokens: 220,
         temperature: 0.1,
       });
 

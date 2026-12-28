@@ -339,7 +339,7 @@ export function matchCuratedOrLearned(rawInput, prompt, learnedRows = []) {
   return null;
 }
 
-const PRIOR_WEIGHT = 12;
+const PRIOR_WEIGHT = 25;
 
 export function rateToTier(rate) {
   if (rate >= 0.28) return 'plankton';
@@ -356,10 +356,17 @@ export function computeBlendedTier(baseTierId, pickCount = 1, totalPlays = 1) {
   const safeTotal = Math.max(0, Number(totalPlays) || 0);
   const safePicks = Math.max(0, Number(pickCount) || 0);
 
-  const effectiveRate =
-    (safePicks + PRIOR_WEIGHT * baseTier.priorRate) / (safeTotal + PRIOR_WEIGHT);
+  // Exclude the player's own pick so a brand-new prompt (1/1 = 100%) never
+  // penalizes a rare or deep-cut answer on early plays.
+  const otherTotal = Math.max(0, safeTotal - 1);
+  const otherPicks = Math.max(0, safePicks - 1);
 
-  let tierId = rateToTier(effectiveRate);
+  const effectiveRate =
+    otherTotal === 0
+      ? baseTier.priorRate
+      : (otherPicks + PRIOR_WEIGHT * baseTier.priorRate) / (otherTotal + PRIOR_WEIGHT);
+
+  let tierId = otherTotal < 10 ? safeBaseId : rateToTier(effectiveRate);
 
   // Preserve verified One in a Krillion hits while pick count is still tiny
   if (safeBaseId === 'krillion' && safePicks <= 2) {
@@ -368,7 +375,7 @@ export function computeBlendedTier(baseTierId, pickCount = 1, totalPlays = 1) {
 
   const tier = TIERS[tierId];
   const rawPct =
-    safeTotal >= 5 ? (safePicks / safeTotal) * 100 : effectiveRate * 100;
+    otherTotal >= 10 ? (safePicks / safeTotal) * 100 : effectiveRate * 100;
   const crowdPct = Number(Math.max(0.1, Math.min(100, rawPct)).toFixed(1));
 
   return {

@@ -28,7 +28,9 @@ function sanitizeDiverName(input) {
 
 export async function onRequestGet({ request, env }) {
   const url = new URL(request.url);
-  const scope = url.searchParams.get('scope') === 'all_time' ? 'all_time' : 'daily';
+  const rawScope = url.searchParams.get('scope');
+  const scope =
+    rawScope === 'all_time' || rawScope === 'endless' ? rawScope : 'daily';
   const daily = getDailyDiveInfo();
   const requestedKey = url.searchParams.get('diveKey') || daily.diveKey;
 

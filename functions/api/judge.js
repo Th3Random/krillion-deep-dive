@@ -47,11 +47,21 @@ export async function onRequestPost({ request, env }) {
         if (session) {
           existingRounds = JSON.parse(session.rounds_json || '[]');
           promptIds = JSON.parse(session.prompt_ids_json || '[]');
-          if (promptIds.length > 0 && !promptIds.includes(promptId)) {
-            return jsonResponse({ error: 'Prompt does not belong to this dive session.' }, 400);
-          }
-          if (existingRounds.some((r) => r.promptId === promptId)) {
-            return jsonResponse({ error: 'This prompt has already been judged in this session.' }, 409);
+          if (session.mode === 'endless') {
+            const currentStepPromptId = promptIds[existingRounds.length];
+            if (!currentStepPromptId || currentStepPromptId !== promptId) {
+              return jsonResponse(
+                { error: 'This prompt has already been judged or is not the active round.' },
+                409
+              );
+            }
+          } else {
+            if (promptIds.length > 0 && !promptIds.includes(promptId)) {
+              return jsonResponse({ error: 'Prompt does not belong to this dive session.' }, 400);
+            }
+            if (existingRounds.some((r) => r.promptId === promptId)) {
+              return jsonResponse({ error: 'This prompt has already been judged in this session.' }, 409);
+            }
           }
         }
       }

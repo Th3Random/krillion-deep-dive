@@ -277,25 +277,57 @@ export async function commitLeaderboardEntry(
       ),
   ]);
 
-  const rankRow = await db
-    .prepare(
-      `SELECT COUNT(*) AS higher_count
-       FROM leaderboard
-       WHERE dive_key = ? AND total_points > ?`
-    )
-    .bind(diveKey, totalPoints)
-    .first();
+  let rankRow;
+  if (mode === 'endless') {
+    rankRow = await db
+      .prepare(
+        `SELECT COUNT(*) AS higher_count
+         FROM leaderboard
+         WHERE mode = 'endless' AND total_points > ?`
+      )
+      .bind(totalPoints)
+      .first();
+  } else if (mode === 'daily') {
+    rankRow = await db
+      .prepare(
+        `SELECT COUNT(*) AS higher_count
+         FROM leaderboard
+         WHERE dive_key = ? AND total_points > ?`
+      )
+      .bind(diveKey, totalPoints)
+      .first();
+  } else {
+    rankRow = await db
+      .prepare(
+        `SELECT COUNT(*) AS higher_count
+         FROM leaderboard
+         WHERE mode != 'endless' AND total_points > ?`
+      )
+      .bind(totalPoints)
+      .first();
+  }
 
   return (Number(rankRow?.higher_count) || 0) + 1;
 }
 
 export async function getLeaderboard(db, { scope = 'daily', diveKey }) {
   let result;
-  if (scope === 'all_time') {
+  if (scope === 'endless') {
     result = await db
       .prepare(
         `SELECT id, dive_key, mode, pack_id, diver_name, diver_badge, total_points, total_depth, krillion_hits, rounds_count, created_at
          FROM leaderboard
+         WHERE mode = 'endless'
+         ORDER BY total_points DESC, created_at ASC
+         LIMIT 30`
+      )
+      .all();
+  } else if (scope === 'all_time') {
+    result = await db
+      .prepare(
+        `SELECT id, dive_key, mode, pack_id, diver_name, diver_badge, total_points, total_depth, krillion_hits, rounds_count, created_at
+         FROM leaderboard
+         WHERE mode != 'endless'
          ORDER BY total_points DESC, created_at ASC
          LIMIT 30`
       )
