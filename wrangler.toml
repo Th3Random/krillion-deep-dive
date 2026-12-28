@@ -1,0 +1,19 @@
+name = "krillion-deep-dive"
+compatibility_date = "2026-12-01"
+pages_build_output_dir = "public"
+
+# Cloudflare Pages Dashboard setup (recommended for zero-download browser deploys):
+# Attach both bindings under Project Settings -> Bindings (Production & Preview):
+#   1. D1 database  -> Variable name: DB   (select your krillion-db database)
+#   2. Workers AI   -> Variable name: AI
+#
+# Leave the blocks below commented out when deploying via Git in the Dashboard,
+# or uncomment and fill in your real database_id if deploying with Wrangler CLI.
+#
+# [[d1_databases]]
+# binding = "DB"
+# database_name = "krillion-db"
+# database_id = "YOUR_D1_DATABASE_ID"
+#
+# [ai]
+# binding = "AI"
