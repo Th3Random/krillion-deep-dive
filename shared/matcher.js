@@ -63,7 +63,7 @@ export const TIERS = {
   },
   krillion: {
     id: 'krillion',
-    label: 'One in a Krillion',
+    label: 'One in a Fathom',
     points: 100,
     depth: 1000,
     emoji: '🦐',

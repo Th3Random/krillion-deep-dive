@@ -1,4 +1,4 @@
-# Krillion — The Deep Dive
+# Fathom — The Deep Dive
 
 A rarest-answer ocean-dive trivia game built for **Cloudflare Pages**, **Pages Functions**, **Cloudflare D1**, and **Workers AI** (with a zero-key Wikidata / Wiktionary fallback).
 

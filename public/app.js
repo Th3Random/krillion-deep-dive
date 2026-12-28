@@ -703,7 +703,7 @@ async function handleSubmitAnswer(e) {
         const gemText =
           roundRecord.tierId === 'krillion' || !roundRecord.featuredKrillion?.answer
             ? ''
-            : `1-in-a-Krillion gem: ${roundRecord.featuredKrillion.answer}`;
+            : `1-in-a-Fathom gem: ${roundRecord.featuredKrillion.answer}`;
 
         showFramelessReveal({
           tierLabel: roundRecord.tierLabel.toUpperCase(),
@@ -785,7 +785,7 @@ async function handlePassOrTimeout(isTimeout = false) {
   ocean.setPhase('reveal');
   updateHud({ depth: state.depth, score: state.points });
 
-  const gem = featured?.answer ? `1-in-a-Krillion gem: ${featured.answer}` : '';
+  const gem = featured?.answer ? `1-in-a-Fathom gem: ${featured.answer}` : '';
   const extraTankNote =
     state.mode === 'endless'
       ? state.airTanks > 0
@@ -928,8 +928,8 @@ function buildShareText(discord = false) {
   const squares = state.rounds.map((r) => TIER_EMOJI[r.tierId] || '⬛').join('');
   const header =
     state.mode === 'daily'
-      ? `KRILLION Daily Dive #${state.meta?.daily?.diveNumber || 1}`
-      : `KRILLION ${state.mode.toUpperCase()} Dive`;
+      ? `FATHOM Daily Dive #${state.meta?.daily?.diveNumber || 1}`
+      : `FATHOM ${state.mode.toUpperCase()} Dive`;
   if (!discord) {
     return `${header}\n${squares}\nDepth: ${state.depth.toLocaleString()}m · Score: ${state.points} pts\n${location.origin}`;
   }
@@ -1125,7 +1125,7 @@ function renderLogModal() {
     ['STREAK', String(hist.streak || 0), 'coral'],
     ['BEST', `${(hist.bestDepth || 0).toLocaleString()}m`, 'cyan'],
     ['DIVES', String(hist.dives.length), ''],
-    ['KRILLIONS', String(hist.totalKrillions || 0), 'gold'],
+    ['FATHOMS', String(hist.totalKrillions || 0), 'gold'],
   ];
   for (const [label, val, cls] of stats) {
     const box = document.createElement('div');

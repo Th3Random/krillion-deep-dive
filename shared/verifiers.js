@@ -10,7 +10,7 @@ const AI_MODELS = [
   '@cf/google/gemma-4-26b-a4b-it',
 ];
 
-const USER_AGENT = 'KrillionDeepDive/1.0 (https://pages.dev)';
+const USER_AGENT = 'FathomDeepDive/1.0 (https://pages.dev)';
 
 export function extractAiText(result) {
   if (!result) return '';
@@ -65,7 +65,7 @@ export async function verifyWithWorkersAI(env, prompt, rawAnswer) {
   if (!env?.AI || typeof env.AI.run !== 'function') return null;
 
   const systemPrompt = [
-    'You are the strict, fair trivia judge for Krillion, a rarest-answer ocean trivia game.',
+    'You are the strict, fair trivia judge for Fathom, a rarest-answer ocean trivia game.',
     'Decide whether the player answer genuinely satisfies the prompt.',
     'Reject jokes, gibberish, made-up words, wrong categories, or near-misses that violate the rule.',
     'Be generous with real niche/obscure facts and legitimate alternate names or minor spelling slips.',
@@ -84,7 +84,7 @@ export async function verifyWithWorkersAI(env, prompt, rawAnswer) {
     `Prompt: ${prompt.question}`,
     prompt.hint ? `Clarification: ${prompt.hint}` : '',
     `Player answer: ${rawAnswer.trim()}`,
-    `Featured One in a Krillion example (for rarity calibration): ${prompt.featuredKrillion?.answer || ''}`,
+    `Featured One in a Fathom example (for rarity calibration): ${prompt.featuredKrillion?.answer || ''}`,
   ]
     .filter(Boolean)
     .join('\n');

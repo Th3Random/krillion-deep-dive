@@ -153,7 +153,7 @@ export async function mintPromptWithAI(env, { packId = '', existingPrompts = nul
     .join(' | ');
 
   const systemPrompt = [
-    'You design clever, open-ended prompts for Krillion, a rarest-answer ocean trivia game.',
+    'You design clever, open-ended prompts for Fathom, a rarest-answer ocean trivia game.',
     'Good prompts have HUNDREDS of valid answers, feel instantly fun and visual, and invite sneaky "Too Clever" picks plus hilarious obscure gems.',
     'Do NOT repeat or closely paraphrase any prompt listed in the avoid list.',
     'Do NOT include letter-count/no-repeated-letter puzzles that require programmatic validation.',

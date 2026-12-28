@@ -7,7 +7,7 @@ const TIER_DEFS = [
   { id: 'schooler',   label: 'SCHOOLER',          pts: 30,  offset: 300,  color: '#3fe0ff', fish: 'school' },
   { id: 'rare',       label: 'RARE',              pts: 60,  offset: 600,  color: '#4bf5a8', fish: 'manta'  },
   { id: 'deep_cut',   label: 'DEEP CUT',          pts: 85,  offset: 850,  color: '#ff5c7c', fish: 'angler' },
-  { id: 'krillion',   label: 'ONE IN A KRILLION', pts: 100, offset: 1000, color: '#ffe066', fish: 'krill'  },
+  { id: 'krillion',   label: 'ONE IN A FATHOM',   pts: 100, offset: 1000, color: '#ffe066', fish: 'krill'  },
 ];
 
 const LANDMARKS = [
@@ -443,7 +443,7 @@ export function createOceanCanvas(canvas) {
     ctx.fillStyle = wGrad;
     ctx.fillRect(0, bodyStart, width, height - bodyStart + 4);
 
-    // Sharp stepped dark-shelf band around 460m (gives that iconic Krillion transition!)
+    // Sharp stepped dark-shelf band around 460m (signature deep-dive transition)
     const shelfY = depthToY(465);
     if (shelfY < height) {
       const sy = Math.max(0, Math.round(shelfY));
