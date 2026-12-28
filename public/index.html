@@ -1,417 +1,340 @@
 <!DOCTYPE html>
-<html lang="en" data-zone="sunlight">
+<html lang="en">
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <title>Krillion — The Deep Dive</title>
-  <meta name="description" content="A rarest-answer ocean-dive trivia game. Obvious answers keep you near the surface. Rare answers sink you into the abyss." />
+  <meta name="description" content="Rarest-answer ocean trivia. Obvious answers stay near the surface — rare truths sink into the abyss." />
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
-  <link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,600;9..144,700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@400;500;600;700&display=swap" rel="stylesheet" />
-  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 36 36'%3E%3Ccircle cx='18' cy='18' r='17' fill='%23061f33'/%3E%3Cpath d='M9 22c2.5-5.5 7.5-9.2 13.5-9.5 3-.2 5.1 1 5.6 2.8-.9 1.6-3 2.4-5.6 2.4-3.6 0-6.5 1.8-8.7 5.2-.6.9-1.6 1.3-2.5 1.1-1-.2-2-.8-2.3-2Z' fill='%23ff6b5a'/%3E%3Ccircle cx='23.5' cy='14.5' r='1.3' fill='%23061826'/%3E%3C/svg%3E" />
+  <link href="https://fonts.googleapis.com/css2?family=JetBrains+Mono:wght@400;500;700;800&family=Silkscreen:wght@400;700&display=swap" rel="stylesheet" />
+  <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect width='16' height='16' rx='2' fill='%23081626'/%3E%3Crect x='5' y='4' width='6' height='3' fill='%23ff3e64'/%3E%3Crect x='4' y='7' width='5' height='3' fill='%23ff3e64'/%3E%3Crect x='6' y='10' width='5' height='2' fill='%23ff5c7c'/%3E%3Crect x='9' y='4' width='2' height='2' fill='%23081626'/%3E%3C/svg%3E" />
   <link rel="stylesheet" href="/styles.css" />
 </head>
 <body>
   <canvas id="ocean-canvas" aria-hidden="true"></canvas>
 
-  <div class="app-shell">
-    <header class="top-bar">
-      <button type="button" class="brand" id="btn-home" aria-label="Return to Dive Deck">
-        <svg class="brand-mark" viewBox="0 0 36 36" fill="none" aria-hidden="true">
-          <circle cx="18" cy="18" r="16" stroke="currentColor" stroke-width="1.5" opacity="0.4" />
-          <path d="M10.5 22.5c2.2-5.4 6.6-9.1 12.2-9.6 2.8-.2 4.8.9 5.3 2.5-.8 1.5-2.7 2.2-5.1 2.2-3.4 0-6.1 1.7-8.2 5.1-.5.8-1.4 1.2-2.2 1.1-1-.1-1.9-.7-2-1.3Z" fill="#ff6b5a" />
-          <path d="M22.5 13c1.6-2 3.3-3.2 5-3.4M24.2 14.3c1.8-.9 3.5-1.2 4.9-.8" stroke="#f5c96b" stroke-width="1.5" stroke-linecap="round" />
-          <circle cx="23.5" cy="15" r="1.1" fill="#061826" />
-          <path d="M13 21.8c.4 1.9 1.3 3.2 2.6 4M15.8 20.5c.6 1.7 1.6 2.8 2.9 3.3" stroke="#ff9a8b" stroke-width="1.4" stroke-linecap="round" />
+  <!-- Corner Pixel Square Controls -->
+  <div class="corner-left" id="corner-left">
+    <button type="button" class="px-icon-btn" id="btn-menu-open" aria-label="Open menu" title="Menu">
+      <svg viewBox="0 0 18 18" fill="none" aria-hidden="true">
+        <rect x="2" y="4" width="14" height="2" fill="currentColor" />
+        <rect x="2" y="8" width="14" height="2" fill="currentColor" />
+        <rect x="2" y="12" width="14" height="2" fill="currentColor" />
+      </svg>
+    </button>
+  </div>
+
+  <div class="corner-right" id="corner-right">
+    <button type="button" class="px-icon-btn" id="btn-sound" aria-label="Toggle sound" aria-pressed="true" title="Toggle sound">
+      <svg id="icon-sound-on" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+        <path d="M3 7h3l4-3v10l-4-3H3V7z" fill="currentColor" />
+        <rect x="12" y="6" width="1.5" height="6" fill="currentColor" />
+        <rect x="14.5" y="4" width="1.5" height="10" fill="currentColor" />
+      </svg>
+      <svg id="icon-sound-off" class="is-hidden" viewBox="0 0 18 18" fill="none" aria-hidden="true">
+        <path d="M3 7h3l4-3v10l-4-3H3V7z" fill="currentColor" />
+        <path d="M12.5 6.5l3.5 5M16 6.5l-3.5 5" stroke="currentColor" stroke-width="1.6" />
+      </svg>
+    </button>
+    <button type="button" class="px-icon-btn title-only" id="btn-top-standings" aria-label="Standings" title="Standings">
+      <svg viewBox="0 0 18 18" fill="none" aria-hidden="true">
+        <rect x="5" y="3" width="8" height="6" fill="currentColor" />
+        <rect x="3" y="4" width="2" height="3" fill="currentColor" />
+        <rect x="13" y="4" width="2" height="3" fill="currentColor" />
+        <rect x="8" y="9" width="2" height="3" fill="currentColor" />
+        <rect x="5" y="12" width="8" height="2" fill="currentColor" />
+      </svg>
+    </button>
+    <button type="button" class="px-icon-btn title-only" id="btn-profile-open" aria-label="Diver callsign" title="Diver callsign">
+      <span id="header-badge-emoji" class="btn-emoji">🦐</span>
+    </button>
+  </div>
+
+  <!-- ==================== TITLE SCREEN ==================== -->
+  <section id="view-title" class="view is-active" aria-label="Krillion Title Screen">
+    <div class="title-sky">
+      <!-- Crisp chromatic pixel-block KRILLION logo matching reference -->
+      <h1 class="logo-wrap" aria-label="KRILLION">
+        <svg class="pixel-logo" viewBox="0 0 280 54" role="img" aria-hidden="true">
+          <defs>
+            <!-- K R I L L I O N drawn as chunky pixel glyphs (5x7 grid each, scale 6) -->
+            <g id="krillion-glyphs">
+              <!-- K -->
+              <rect x="4" y="4" width="6" height="42"/><rect x="10" y="22" width="6" height="6"/><rect x="16" y="16" width="6" height="6"/><rect x="22" y="4" width="6" height="12"/><rect x="16" y="28" width="6" height="6"/><rect x="22" y="34" width="6" height="12"/>
+              <!-- R -->
+              <rect x="38" y="4" width="6" height="42"/><rect x="44" y="4" width="12" height="6"/><rect x="56" y="10" width="6" height="12"/><rect x="44" y="22" width="12" height="6"/><rect x="50" y="28" width="6" height="6"/><rect x="56" y="34" width="6" height="12"/>
+              <!-- I -->
+              <rect x="72" y="4" width="18" height="6"/><rect x="78" y="10" width="6" height="30"/><rect x="72" y="40" width="18" height="6"/>
+              <!-- L -->
+              <rect x="100" y="4" width="6" height="42"/><rect x="106" y="40" width="18" height="6"/>
+              <!-- L -->
+              <rect x="134" y="4" width="6" height="42"/><rect x="140" y="40" width="18" height="6"/>
+              <!-- I -->
+              <rect x="168" y="4" width="18" height="6"/><rect x="174" y="10" width="6" height="30"/><rect x="168" y="40" width="18" height="6"/>
+              <!-- O -->
+              <rect x="202" y="4" width="18" height="6"/><rect x="196" y="10" width="6" height="30"/><rect x="220" y="10" width="6" height="30"/><rect x="202" y="40" width="18" height="6"/>
+              <!-- N -->
+              <rect x="236" y="4" width="6" height="42"/><rect x="242" y="10" width="6" height="12"/><rect x="248" y="22" width="6" height="12"/><rect x="254" y="34" width="6" height="12"/><rect x="260" y="4" width="6" height="42"/>
+            </g>
+          </defs>
+          <!-- Coral-pink left/bottom offset -->
+          <use href="#krillion-glyphs" transform="translate(-3, 2.5)" fill="#ff4f79" opacity="0.92" />
+          <!-- Cyan right offset -->
+          <use href="#krillion-glyphs" transform="translate(3, -1)" fill="#4be3ff" opacity="0.92" />
+          <!-- Crisp white core -->
+          <use href="#krillion-glyphs" fill="#ffffff" />
         </svg>
-        <span class="brand-text">KRILLION</span>
+      </h1>
+      <p class="title-sub">THE DAILY DIVE</p>
+      <p class="title-meta">7 prompts &middot; 25 seconds each &middot; rarer answers sink deeper</p>
+    </div>
+
+    <div class="title-sea">
+      <button type="button" class="link-quiet" id="btn-how-to-play">▸ HOW TO PLAY</button>
+
+      <button type="button" class="btn-begin" id="btn-start-daily">
+        <span class="arrow">▼</span> BEGIN DESCENT <span class="arrow">▼</span>
       </button>
 
-      <nav class="main-nav" aria-label="Main navigation">
-        <button type="button" class="nav-tab is-active" data-view="home" id="nav-dive">Dive</button>
-        <button type="button" class="nav-tab" data-view="packs" id="nav-packs">Packs</button>
-        <button type="button" class="nav-tab" data-view="leaderboard" id="nav-leaderboard">Leaderboard</button>
-        <button type="button" class="nav-tab" data-view="log" id="nav-log">Log</button>
-      </nav>
+      <div class="title-footer-row">
+        <span class="dive-meta-strip" id="title-meta-strip">DIVE #1 &middot; STREAK 0</span>
+        <div class="mini-modes">
+          <button type="button" class="mini-btn" id="btn-start-classic">CLASSIC ↻</button>
+          <button type="button" class="mini-btn" id="btn-open-packs">THEMED PACKS</button>
+          <button type="button" class="mini-btn" id="btn-start-endless">ENDLESS ∞</button>
+          <button type="button" class="mini-btn" id="btn-open-standings">STANDINGS</button>
+        </div>
+      </div>
+      <p class="title-daily-best is-hidden" id="daily-best-note"></p>
+    </div>
+  </section>
 
-      <div class="header-actions">
-        <button type="button" class="icon-btn" id="btn-sound" aria-label="Toggle sound effects" aria-pressed="true" title="Toggle sound">
-          <svg id="icon-sound-on" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M11 5L6 9H2v6h4l5 4V5z" />
-            <path d="M15.54 8.46a5 5 0 0 1 0 7.07" />
-            <path d="M19.07 4.93a10 10 0 0 1 0 14.14" />
-          </svg>
-          <svg id="icon-sound-off" class="is-hidden" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-            <path d="M11 5L6 9H2v6h4l5 4V5z" />
-            <line x1="23" y1="9" x2="17" y2="15" />
-            <line x1="17" y1="9" x2="23" y2="15" />
-          </svg>
-        </button>
+  <!-- ==================== ACTIVE PLAY (MINIMAL FLOATING HUD) ==================== -->
+  <section id="view-play" class="view" aria-label="Active Dive">
+    <header class="play-hud" id="play-hud">
+      <div class="hud-box hud-left">
+        <span class="hud-label">DEPTH</span>
+        <span class="hud-value cyan" id="hud-depth">0m</span>
+      </div>
 
-        <button type="button" class="profile-chip" id="btn-profile-open" title="Edit Diver Callsign">
-          <span class="profile-emoji" id="header-badge-emoji">🦐</span>
-          <span class="profile-name" id="header-diver-name">Deep Diver</span>
-        </button>
+      <div class="hud-center">
+        <div class="hud-pips" id="hud-pips" aria-label="Round progress"></div>
+        <div class="hud-tanks is-hidden" id="hud-tanks" aria-label="Air tanks remaining"></div>
+        <span class="hud-round-label" id="hud-round-label">PROMPT 1 OF 7</span>
+      </div>
+
+      <div class="hud-box hud-right">
+        <span class="hud-label">SCORE</span>
+        <span class="hud-value coral" id="hud-score">0</span>
       </div>
     </header>
 
-    <main class="main-stage">
-      <!-- ==================== HOME / DIVE DECK ==================== -->
-      <section id="view-home" class="view is-active" aria-label="Dive Deck">
-        <div class="hero-card surface-panel">
-          <div class="hero-copy">
-            <p class="eyebrow" id="daily-meta-label">DAILY DIVE</p>
-            <h1 class="hero-title">Sink deeper with rarer answers.</h1>
-            <p class="hero-subtitle">
-              Seven open-ended prompts. Twenty-five seconds each. Obvious picks keep you near the surface — pull a niche truth nobody else names to dive into the Hadal Trench.
-            </p>
-            <div class="hero-cta-row">
-              <button type="button" class="btn btn-coral btn-lg" id="btn-start-daily">
-                Begin Daily Dive
-              </button>
-              <button type="button" class="btn btn-ghost btn-lg" id="btn-start-classic">
-                Classic Dive
-              </button>
-            </div>
-            <p class="daily-status is-hidden" id="daily-best-note"></p>
-          </div>
+    <!-- Floating notched prompt box -->
+    <div class="prompt-stage" id="prompt-stage">
+      <div class="prompt-box" id="prompt-card">
+        <div class="prompt-head-row">
+          <span class="prompt-kicker" id="prompt-kicker">PROMPT 1 OF 7</span>
+          <span class="prompt-category" id="prompt-category">OCEAN</span>
+        </div>
+        <h2 class="prompt-question" id="prompt-question">Loading prompt…</h2>
+        <p class="prompt-hint" id="prompt-hint">▼ rarer answers sink deeper ▼</p>
+      </div>
+      <p class="feedback-line" id="feedback-line" role="status" aria-live="polite"></p>
+    </div>
 
-          <div class="zone-ladder" aria-label="Ocean depth scoring zones">
-            <div class="zone-row">
-              <span class="zone-depth">0 m</span>
-              <span class="zone-bar z-sun"></span>
-              <span class="zone-name">Sunlight</span>
-            </div>
-            <div class="zone-row">
-              <span class="zone-depth">200 m</span>
-              <span class="zone-bar z-twi"></span>
-              <span class="zone-name">Twilight</span>
-            </div>
-            <div class="zone-row">
-              <span class="zone-depth">1,000 m</span>
-              <span class="zone-bar z-mid"></span>
-              <span class="zone-name">Midnight</span>
-            </div>
-            <div class="zone-row">
-              <span class="zone-depth">4,000 m</span>
-              <span class="zone-bar z-aby"></span>
-              <span class="zone-name">Abyssal</span>
-            </div>
-            <div class="zone-row">
-              <span class="zone-depth">6,000 m+</span>
-              <span class="zone-bar z-had"></span>
-              <span class="zone-name">Hadal Trench</span>
-            </div>
+    <!-- Bottom-center input dock -->
+    <div class="input-dock" id="input-dock">
+      <form id="answer-form" class="dock-form" autocomplete="off">
+        <div class="timer-ring" aria-label="Seconds remaining">
+          <svg viewBox="0 0 48 48" aria-hidden="true">
+            <circle class="ring-bg" cx="24" cy="24" r="20" />
+            <circle class="ring-fg" id="timer-ring-fg" cx="24" cy="24" r="20" />
+          </svg>
+          <span class="timer-num" id="timer-num">25</span>
+        </div>
+
+        <div class="input-wrap">
+          <label class="sr-only" for="answer-input">Type one answer</label>
+          <input
+            type="text"
+            id="answer-input"
+            class="answer-input"
+            placeholder="type one answer..."
+            maxlength="80"
+            spellcheck="false"
+            autocapitalize="off"
+            autocomplete="off"
+          />
+          <div class="input-timer-bar" aria-hidden="true">
+            <div class="input-timer-fill" id="timer-fill"></div>
           </div>
         </div>
 
-        <div class="mode-grid">
-          <article class="mode-card surface-panel">
-            <div class="mode-top">
-              <span class="mode-kicker">RANDOM 7</span>
-              <span class="mode-depth-tag">7,000 m max</span>
-            </div>
-            <h2>Classic Dive</h2>
-            <p>Seven freshly shuffled prompts across every subject pack — replay as often as you like.</p>
-            <button type="button" class="btn btn-outline" id="btn-card-classic">Launch Classic</button>
-          </article>
+        <button type="submit" class="btn-dive-submit" id="btn-submit-answer">DIVE</button>
+      </form>
+      <div class="dock-sub-actions">
+        <button type="button" class="link-quiet-xs" id="btn-skip-prompt">pass prompt</button>
+        <button type="button" class="link-quiet-xs is-hidden" id="btn-surface-endless">surface &amp; finish</button>
+      </div>
+    </div>
 
-          <article class="mode-card surface-panel">
-            <div class="mode-top">
-              <span class="mode-kicker">NO LIMIT</span>
-              <span class="mode-depth-tag">Endless</span>
-            </div>
-            <h2>Endless Descent</h2>
-            <p>Keep sinking prompt after prompt with no ceiling until you choose to surface and lock your depth.</p>
-            <button type="button" class="btn btn-outline" id="btn-start-endless">Start Endless</button>
-          </article>
+    <!-- Frameless Landing Reveal (anchored precisely on the landed dashed tier line!) -->
+    <div class="reveal-overlay is-hidden" id="reveal-overlay" aria-live="polite">
+      <div class="reveal-content" id="reveal-content">
+        <div class="reveal-tier" id="reveal-tier">SCHOOLER</div>
+        <div class="reveal-answer" id="reveal-answer">"Clock"</div>
+        <div class="reveal-stats" id="reveal-stats">+30 PTS &middot; sink 300m</div>
+        <p class="reveal-note" id="reveal-note"></p>
+        <p class="reveal-gem is-hidden" id="reveal-gem"></p>
+      </div>
+    </div>
 
-          <article class="mode-card surface-panel">
-            <div class="mode-top">
-              <span class="mode-kicker">6 COLLECTIONS</span>
-              <span class="mode-depth-tag">42 prompts</span>
-            </div>
-            <h2>Themed Packs</h2>
-            <p>Focus your dive on Wildlife, Geography, Science, Food, Culture, or Words &amp; Language.</p>
-            <button type="button" class="btn btn-outline" id="btn-card-packs">Browse Packs</button>
-          </article>
-        </div>
+    <div class="reveal-cta-bar is-hidden" id="reveal-cta-bar">
+      <button type="button" class="btn-descend" id="btn-next-round">DESCEND ▼</button>
+    </div>
+  </section>
 
-        <div class="tier-strip surface-panel" aria-label="Rarity scoring tiers">
-          <div class="tier-pill t-plankton"><span class="tier-emoji">🟦</span><span>Plankton</span><strong>10 pts</strong></div>
-          <div class="tier-pill t-too_clever"><span class="tier-emoji">🟨</span><span>Too Clever</span><strong>15 pts</strong></div>
-          <div class="tier-pill t-schooler"><span class="tier-emoji">🟩</span><span>Schooler</span><strong>30 pts</strong></div>
-          <div class="tier-pill t-rare"><span class="tier-emoji">🟧</span><span>Rare</span><strong>60 pts</strong></div>
-          <div class="tier-pill t-deep_cut"><span class="tier-emoji">🟥</span><span>Deep Cut</span><strong>85 pts</strong></div>
-          <div class="tier-pill t-krillion"><span class="tier-emoji">🦐</span><span>One in a Krillion</span><strong>100 pts</strong></div>
-        </div>
-      </section>
-
-      <!-- ==================== THEMED PACKS ==================== -->
-      <section id="view-packs" class="view" aria-label="Themed Packs">
-        <div class="section-head">
-          <h2>Themed Packs</h2>
-          <p>Seven curated prompts per dive. Pick a specialty trench.</p>
-        </div>
-        <div class="packs-grid" id="packs-grid"></div>
-      </section>
-
-      <!-- ==================== ACTIVE DIVE ==================== -->
-      <section id="view-play" class="view" aria-label="Active Dive">
-        <div class="dive-layout">
-          <aside class="depth-gauge surface-panel" aria-label="Bathymetric depth gauge">
-            <div class="gauge-readout">
-              <span class="gauge-label">CURRENT DEPTH</span>
-              <span class="gauge-value" id="gauge-depth">0 m</span>
-              <span class="gauge-zone" id="gauge-zone">Sunlight Zone</span>
-            </div>
-            <div class="gauge-track-wrap">
-              <div class="gauge-track">
-                <div class="gauge-fill" id="gauge-fill"></div>
-                <div class="gauge-diver" id="gauge-diver" aria-hidden="true">
-                  <svg viewBox="0 0 36 36" fill="none">
-                    <path d="M8 20c2.5-5.5 7.5-9.2 13.5-9.5 3-.2 5.1 1 5.6 2.8-.9 1.6-3 2.4-5.6 2.4-3.6 0-6.5 1.8-8.7 5.2-.6.9-1.6 1.3-2.5 1.1-1-.2-2-.8-2.3-2Z" fill="#ff6b5a"/>
-                    <circle cx="22.8" cy="13.5" r="1.3" fill="#041524"/>
-                    <path d="M21 10.6c1.8-2.1 3.6-3.3 5.5-3.4M23 12c1.9-.9 3.7-1.1 5.1-.6" stroke="#f5c96b" stroke-width="1.6" stroke-linecap="round"/>
-                  </svg>
-                </div>
-              </div>
-              <div class="gauge-ticks" aria-hidden="true">
-                <span>0 m</span>
-                <span>1,000 m</span>
-                <span>2,000 m</span>
-                <span>4,000 m</span>
-                <span>6,000 m</span>
-                <span>7,000 m</span>
-              </div>
-            </div>
-            <div class="gauge-stats">
-              <div><span class="gs-label">POINTS</span><strong id="gauge-points">0</strong></div>
-              <div><span class="gs-label">KRILLIONS</span><strong id="gauge-krillions">0</strong></div>
-            </div>
-          </aside>
-
-          <div class="play-column">
-            <div class="mobile-depth-bar surface-panel" aria-hidden="true">
-              <div class="mobile-depth-meta">
-                <strong id="mobile-depth-val">0 m</strong>
-                <span id="mobile-zone-val">Sunlight Zone</span>
-                <span id="mobile-pts-val">0 pts</span>
-              </div>
-              <div class="mobile-progress-track">
-                <div class="mobile-progress-fill" id="mobile-depth-fill"></div>
-              </div>
-            </div>
-
-            <div class="prompt-card surface-panel" id="prompt-card">
-              <div class="prompt-topbar">
-                <div class="round-info">
-                  <span class="mode-pill" id="play-mode-label">DAILY DIVE</span>
-                  <span class="round-counter" id="play-round-label">Prompt 1 / 7</span>
-                </div>
-                <div class="round-pips" id="round-pips" aria-label="Round progress"></div>
-                <button type="button" class="btn-link" id="btn-quit-dive">Exit</button>
-              </div>
-
-              <div class="timer-row" aria-label="Time remaining">
-                <div class="timer-track">
-                  <div class="timer-fill" id="timer-fill"></div>
-                </div>
-                <span class="timer-num" id="timer-num">25.0s</span>
-              </div>
-
-              <div class="prompt-body">
-                <span class="prompt-category" id="prompt-category">OCEAN &amp; WILDLIFE</span>
-                <h2 class="prompt-question" id="prompt-question">Loading prompt…</h2>
-                <p class="prompt-hint" id="prompt-hint"></p>
-              </div>
-
-              <form id="answer-form" class="answer-form" autocomplete="off">
-                <label class="sr-only" for="answer-input">Your rarest valid answer</label>
-                <input
-                  type="text"
-                  id="answer-input"
-                  class="answer-input"
-                  placeholder="Type your rarest answer…"
-                  maxlength="80"
-                  spellcheck="false"
-                  autocapitalize="off"
-                />
-                <button type="submit" class="btn btn-coral btn-dive" id="btn-submit-answer">Dive</button>
-              </form>
-
-              <p class="feedback-line" id="feedback-line" role="status" aria-live="polite"></p>
-
-              <div class="prompt-footer-row" id="prompt-footer-row">
-                <button type="button" class="btn-link" id="btn-skip-prompt">Pass this prompt</button>
-                <button type="button" class="btn-link is-hidden" id="btn-surface-endless">Surface &amp; Finish</button>
-              </div>
-
-              <!-- Reveal panel after answer accepted or timeout -->
-              <div class="reveal-panel is-hidden" id="reveal-panel" role="status" aria-live="polite">
-                <div class="reveal-head">
-                  <div class="reveal-badge-group">
-                    <span class="reveal-emoji" id="reveal-emoji">🦐</span>
-                    <div>
-                      <div class="reveal-tier" id="reveal-tier">One in a Krillion</div>
-                      <div class="reveal-answer-line" id="reveal-answer">Torrent Duck</div>
-                    </div>
-                  </div>
-                  <div class="reveal-score">
-                    <strong id="reveal-depth">+1,000 m</strong>
-                    <span id="reveal-points">+100 pts</span>
-                  </div>
-                </div>
-
-                <p class="reveal-tagline" id="reveal-tagline"></p>
-
-                <div class="reveal-meta-row" id="reveal-meta-row">
-                  <span class="meta-tag" id="reveal-crowd">0.6% crowd pick</span>
-                  <span class="meta-tag" id="reveal-source">Verified</span>
-                </div>
-
-                <div class="krillion-callout" id="krillion-callout">
-                  <span class="callout-label">FEATURED ONE IN A KRILLION</span>
-                  <strong id="callout-answer"></strong>
-                  <p id="callout-fact"></p>
-                </div>
-
-                <div class="reveal-actions">
-                  <button type="button" class="btn btn-coral btn-lg" id="btn-next-round">Next Prompt</button>
-                  <button type="button" class="btn btn-outline is-hidden" id="btn-endless-finish">Surface &amp; Finish</button>
-                </div>
-              </div>
-            </div>
+  <!-- ==================== END-OF-DIVE REPORT ==================== -->
+  <section id="view-report" class="view" aria-label="Dive Report">
+    <div class="report-card notched-panel">
+      <div class="report-head">
+        <span class="prompt-kicker" id="report-kicker">DAILY DIVE COMPLETE</span>
+        <h2 class="report-zone" id="report-zone">MIDNIGHT ZONE</h2>
+        <div class="report-stats-row">
+          <div class="r-stat">
+            <span class="r-label">DEPTH</span>
+            <strong class="cyan" id="report-depth">0m</strong>
+          </div>
+          <div class="r-stat">
+            <span class="r-label">SCORE</span>
+            <strong class="coral" id="report-score">0</strong>
+          </div>
+          <div class="r-stat">
+            <span class="r-label">KRILLIONS</span>
+            <strong class="gold" id="report-krillions">0</strong>
           </div>
         </div>
-      </section>
+      </div>
 
-      <!-- ==================== DIVE SUMMARY ==================== -->
-      <section id="view-summary" class="view" aria-label="Dive Summary">
-        <div class="summary-hero surface-panel">
-          <p class="eyebrow" id="summary-mode-label">DIVE COMPLETE</p>
-          <h2 class="summary-depth" id="summary-depth">0 m</h2>
-          <p class="summary-zone" id="summary-zone">Sunlight Zone</p>
-          <div class="summary-stats">
-            <div class="stat-box"><span>POINTS</span><strong id="summary-points">0</strong></div>
-            <div class="stat-box"><span>PROMPTS</span><strong id="summary-count">7</strong></div>
-            <div class="stat-box"><span>KRILLIONS</span><strong id="summary-krillions">0</strong></div>
-          </div>
-          <div class="summary-actions">
-            <button type="button" class="btn btn-coral" id="btn-copy-share">Copy Share Grid</button>
-            <button type="button" class="btn btn-outline" id="btn-play-again">Dive Again</button>
-            <button type="button" class="btn btn-ghost" id="btn-summary-board">View Leaderboard</button>
-          </div>
-          <p class="share-status" id="share-status" role="status" aria-live="polite"></p>
-        </div>
+      <div class="report-share-row">
+        <button type="button" class="mini-btn cyan-outline" id="btn-copy-result">COPY RESULT</button>
+        <button type="button" class="mini-btn" id="btn-copy-discord">DISCORD SPOILERS</button>
+        <button type="button" class="mini-btn coral-outline" id="btn-post-standings">POST TO STANDINGS</button>
+      </div>
+      <p class="report-status" id="report-status" role="status"></p>
 
-        <div class="surface-panel leaderboard-submit-card" id="submit-score-card">
-          <h3>Post to the Global Leaderboard</h3>
-          <p class="muted" id="submit-score-hint">Record your verified depth under your diver callsign.</p>
-          <form id="leaderboard-submit-form" class="submit-score-form">
-            <label class="sr-only" for="submit-diver-name">Diver callsign</label>
-            <input type="text" id="submit-diver-name" class="answer-input" maxlength="24" placeholder="Your diver callsign" />
-            <button type="submit" class="btn btn-coral" id="btn-post-score">Post Depth</button>
-          </form>
-          <p class="feedback-line" id="submit-score-status" role="status" aria-live="polite"></p>
-        </div>
+      <div class="report-breakdown" id="report-breakdown"></div>
 
-        <div class="surface-panel summary-breakdown">
-          <h3>Round Breakdown</h3>
-          <div id="summary-rounds-list" class="rounds-list"></div>
-        </div>
-      </section>
+      <div class="report-footer">
+        <button type="button" class="btn-begin compact" id="btn-dive-again">▼ DIVE AGAIN ▼</button>
+        <button type="button" class="mini-btn" id="btn-report-home">MENU</button>
+      </div>
+    </div>
+  </section>
 
-      <!-- ==================== GLOBAL LEADERBOARD ==================== -->
-      <section id="view-leaderboard" class="view" aria-label="Global Leaderboard">
-        <div class="section-head section-head-row">
-          <div>
-            <h2>Global Leaderboard</h2>
-            <p id="leaderboard-subtitle">Deepest verified dives from across the ocean.</p>
-          </div>
-          <div class="segmented" role="tablist" aria-label="Leaderboard timeframe">
-            <button type="button" class="seg-btn is-active" data-scope="daily" id="tab-lb-daily" role="tab" aria-selected="true">Today’s Daily</button>
-            <button type="button" class="seg-btn" data-scope="all_time" id="tab-lb-all" role="tab" aria-selected="false">All-Time</button>
-            <button type="button" class="seg-btn" data-scope="endless" id="tab-lb-endless" role="tab" aria-selected="false">Endless</button>
-          </div>
-        </div>
-
-        <div class="surface-panel leaderboard-panel">
-          <div id="leaderboard-message" class="empty-state is-hidden"></div>
-          <div class="table-wrap">
-            <table class="lb-table" id="lb-table">
-              <thead>
-                <tr>
-                  <th>#</th>
-                  <th>Diver</th>
-                  <th>Mode</th>
-                  <th>Depth</th>
-                  <th>Pts</th>
-                  <th>🦐</th>
-                </tr>
-              </thead>
-              <tbody id="lb-tbody"></tbody>
-            </table>
-          </div>
-        </div>
-      </section>
-
-      <!-- ==================== PERSONAL DIVE LOG ==================== -->
-      <section id="view-log" class="view" aria-label="My Dive Log">
-        <div class="section-head">
-          <h2>My Dive Log</h2>
-          <p>Your streaks, personal best depth, and diver callsign saved in this browser.</p>
-        </div>
-
-        <div class="log-stats-grid">
-          <div class="surface-panel stat-tile">
-            <span>BEST DEPTH</span>
-            <strong id="log-best-depth">0 m</strong>
-          </div>
-          <div class="surface-panel stat-tile">
-            <span>TOTAL DIVES</span>
-            <strong id="log-total-dives">0</strong>
-          </div>
-          <div class="surface-panel stat-tile">
-            <span>DAILY STREAK</span>
-            <strong id="log-streak">0</strong>
-          </div>
-          <div class="surface-panel stat-tile">
-            <span>KRILLIONS HIT</span>
-            <strong id="log-total-krillions">0</strong>
-          </div>
-        </div>
-
-        <div class="surface-panel log-history-card">
-          <h3>Recent Dives</h3>
-          <div id="log-history-list" class="history-list"></div>
-        </div>
-      </section>
-    </main>
-  </div>
-
-  <!-- ==================== DIVER PROFILE MODAL ==================== -->
-  <div class="modal-backdrop is-hidden" id="profile-modal" role="dialog" aria-modal="true" aria-labelledby="profile-modal-title">
-    <div class="modal-card surface-panel">
+  <!-- ==================== MODALS ==================== -->
+  <div class="modal-backdrop is-hidden" id="modal-backdrop" role="dialog" aria-modal="true">
+    <!-- Menu Modal -->
+    <div class="modal-panel notched-panel is-hidden" id="modal-menu">
       <div class="modal-head">
-        <h3 id="profile-modal-title">Diver Callsign</h3>
-        <button type="button" class="btn-link" id="btn-profile-close" aria-label="Close">Close</button>
+        <h3>DIVE MENU</h3>
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">×</button>
+      </div>
+      <div class="menu-list">
+        <button type="button" class="menu-item" id="menu-daily">▼ Daily Dive</button>
+        <button type="button" class="menu-item" id="menu-classic">↻ Classic Dive (Unseen First)</button>
+        <button type="button" class="menu-item" id="menu-packs">◈ Themed Packs &amp; Mint Fresh Prompt</button>
+        <button type="button" class="menu-item" id="menu-endless">∞ Endless Descent (3 Air Tanks)</button>
+        <button type="button" class="menu-item" id="menu-standings">🏆 Standings</button>
+        <button type="button" class="menu-item" id="menu-log">▤ Dive Log &amp; Deck Progress</button>
+        <button type="button" class="menu-item" id="menu-profile">🦐 Diver Callsign</button>
+        <button type="button" class="menu-item" id="menu-howto">? How to Play</button>
+        <button type="button" class="menu-item danger" id="menu-title">↖ Surface to Title</button>
+      </div>
+    </div>
+
+    <!-- How to Play Modal -->
+    <div class="modal-panel notched-panel is-hidden" id="modal-howto">
+      <div class="modal-head">
+        <h3>HOW TO PLAY</h3>
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">×</button>
+      </div>
+      <p class="modal-copy">
+        Seven open-ended prompts. Twenty-five seconds each. Obvious picks barely get wet — pull a rare, verified answer to plunge past deeper thresholds.
+      </p>
+      <div class="tier-legend">
+        <div class="tl-row" style="--tc:#7fa6c2"><span>PLANKTON</span><span>10 pts &middot; 100m</span></div>
+        <div class="tl-row" style="--tc:#f0a843"><span>TOO CLEVER</span><span>15 pts &middot; 150m</span></div>
+        <div class="tl-row" style="--tc:#3fe0ff"><span>SCHOOLER</span><span>30 pts &middot; 300m</span></div>
+        <div class="tl-row" style="--tc:#4bf5a8"><span>RARE</span><span>60 pts &middot; 600m</span></div>
+        <div class="tl-row" style="--tc:#ff5c7c"><span>DEEP CUT</span><span>85 pts &middot; 850m</span></div>
+        <div class="tl-row" style="--tc:#ffe066"><span>ONE IN A KRILLION</span><span>100 pts &middot; 1,000m</span></div>
+      </div>
+      <p class="modal-copy small">
+        <strong>Cycling deck:</strong> Unseen prompts are always dealt first across 7 packs and newly minted prompts.
+        <strong>Endless ∞:</strong> You dive with 3 Air Tanks ([O2]). Miss/timeout drains 1; hitting a One in a Krillion refills 1.
+      </p>
+    </div>
+
+    <!-- Themed Packs Modal -->
+    <div class="modal-panel modal-wide notched-panel is-hidden" id="modal-packs">
+      <div class="modal-head">
+        <div>
+          <h3>THEMED PACKS</h3>
+          <span class="modal-sub" id="packs-pool-summary">144 prompts in pool</span>
+        </div>
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">×</button>
+      </div>
+      <div class="mint-bar">
+        <button type="button" class="mini-btn cyan-outline" id="btn-mint-prompt">+ MINT FRESH PROMPT</button>
+        <span class="mint-status" id="mint-status" role="status"></span>
+      </div>
+      <div class="packs-grid" id="packs-grid"></div>
+    </div>
+
+    <!-- Standings Modal -->
+    <div class="modal-panel modal-wide notched-panel is-hidden" id="modal-standings">
+      <div class="modal-head">
+        <h3>STANDINGS</h3>
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">×</button>
+      </div>
+      <div class="tab-row">
+        <button type="button" class="tab-btn is-active" data-lb-scope="daily">TODAY</button>
+        <button type="button" class="tab-btn" data-lb-scope="all_time">ALL-TIME</button>
+        <button type="button" class="tab-btn" data-lb-scope="endless">ENDLESS</button>
+      </div>
+      <div class="lb-table-wrap" id="lb-body">
+        <p class="modal-copy">Loading standings…</p>
+      </div>
+    </div>
+
+    <!-- Dive Log Modal -->
+    <div class="modal-panel modal-wide notched-panel is-hidden" id="modal-log">
+      <div class="modal-head">
+        <h3>DIVE LOG</h3>
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">×</button>
+      </div>
+      <div class="log-stats" id="log-stats"></div>
+      <div class="log-deck-bar">
+        <span id="log-seen-text">Seen 0 / 144 prompts</span>
+        <button type="button" class="mini-btn" id="btn-reset-seen">RESET DECK CYCLE</button>
+      </div>
+      <div class="log-history" id="log-history"></div>
+    </div>
+
+    <!-- Diver Callsign Modal -->
+    <div class="modal-panel notched-panel is-hidden" id="modal-profile">
+      <div class="modal-head">
+        <h3>DIVER CALLSIGN</h3>
+        <button type="button" class="modal-close" data-close-modal aria-label="Close">×</button>
       </div>
       <form id="profile-form" class="profile-form">
-        <label class="field-label" for="profile-name-input">Display name</label>
-        <input type="text" id="profile-name-input" class="answer-input" maxlength="24" placeholder="Deep Diver" />
-
-        <span class="field-label">Crew emblem</span>
-        <div class="badge-picker" id="badge-picker">
-          <button type="button" class="badge-opt" data-badge="krill" aria-label="Krill">🦐</button>
-          <button type="button" class="badge-opt" data-badge="nautilus" aria-label="Nautilus">🐚</button>
-          <button type="button" class="badge-opt" data-badge="angler" aria-label="Fish">🐠</button>
-          <button type="button" class="badge-opt" data-badge="manta" aria-label="Shark">🦈</button>
-          <button type="button" class="badge-opt" data-badge="squid" aria-label="Squid">🦑</button>
-          <button type="button" class="badge-opt" data-badge="narwhal" aria-label="Whale">🐋</button>
-        </div>
-
-        <button type="submit" class="btn btn-coral">Save Callsign</button>
+        <label class="field-label" for="profile-name-input">Callsign (max 24 chars)</label>
+        <input type="text" id="profile-name-input" class="answer-input modal-input" maxlength="24" placeholder="Deep Diver" />
+        <span class="field-label">Crew Badge</span>
+        <div class="badge-grid" id="badge-grid"></div>
+        <button type="submit" class="btn-begin compact">SAVE CALLSIGN</button>
       </form>
     </div>
   </div>

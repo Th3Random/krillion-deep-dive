@@ -27,6 +27,7 @@ import { onRequestGet as metaGet } from '../functions/api/meta.js';
 import { onRequestPost as divePost } from '../functions/api/dive.js';
 import { onRequestPost as diveNextPost } from '../functions/api/dive/next.js';
 import { onRequestPost as judgePost } from '../functions/api/judge.js';
+import { onRequestPost as mintPost } from '../functions/api/prompts/mint.js';
 import {
   onRequestGet as lbGet,
   onRequestPost as lbPost,
@@ -67,14 +68,14 @@ for (const file of serverFiles) {
 console.log('✓ Syntax & Workers runtime compatibility passed');
 
 // ---------- 2. Prompt bank & constraint integrity checks ----------
-assert.equal(PACKS.length, 6, 'Expected 6 themed packs');
-assert.equal(PROMPTS.length, 42, 'Expected 42 prompts');
+assert.equal(PACKS.length, 7, 'Expected 7 themed packs');
+assert.equal(PROMPTS.length, 144, 'Expected 144 prompts');
 const seenIds = new Set();
 
 for (const p of PROMPTS) {
   assert.ok(!seenIds.has(p.id), `Duplicate prompt id: ${p.id}`);
   seenIds.add(p.id);
-  assert.ok(p.answers.length >= 25, `Prompt ${p.id} has fewer than 25 answers (${p.answers.length})`);
+  assert.ok(p.answers.length >= 18, `Prompt ${p.id} has fewer than 18 answers (${p.answers.length})`);
 
   const tiersUsed = new Set(p.answers.map((a) => a.tier));
   for (const tierId of Object.keys(TIERS)) {
@@ -86,13 +87,24 @@ for (const p of PROMPTS) {
   assert.ok(p.featuredKrillion?.answer, `Prompt ${p.id} missing featuredKrillion.answer`);
   assert.ok(p.featuredKrillion?.funFact, `Prompt ${p.id} missing featuredKrillion.funFact`);
   const fkMatch = p.answers.find(
-    (ans) => ans.label.toLowerCase() === p.featuredKrillion.answer.toLowerCase()
+    (ans) => normalizeAnswer(ans.label) === normalizeAnswer(p.featuredKrillion.answer)
   );
   assert.ok(fkMatch, `Prompt ${p.id} featuredKrillion "${p.featuredKrillion.answer}" missing from curated answers`);
   assert.equal(fkMatch.tier, 'krillion', `Prompt ${p.id} featuredKrillion "${p.featuredKrillion.answer}" must be krillion tier`);
 
-  if (p.constraints) {
-    for (const ans of p.answers) {
+  const seenKeys = new Map();
+  for (const ans of p.answers) {
+    const k = normalizeAnswer(ans.label);
+    assert.ok(!seenKeys.has(k), `Duplicate answer "${ans.label}" in ${p.id}`);
+    seenKeys.set(k, ans.label);
+    for (const al of ans.aliases || []) {
+      const ak = normalizeAnswer(al);
+      if (seenKeys.has(ak) && seenKeys.get(ak) !== ans.label) {
+        assert.fail(`Alias "${al}" collides between "${ans.label}" and "${seenKeys.get(ak)}" in ${p.id}`);
+      }
+      seenKeys.set(ak, ans.label);
+    }
+    if (p.constraints) {
       const check = checkConstraints(ans.label, p.constraints);
       assert.ok(
         check.ok,
@@ -107,13 +119,29 @@ const d2 = getDailyDiveInfo(new Date('2026-12-28T23:59:59Z'));
 assert.deepEqual(d1.promptIds, d2.promptIds, 'Daily Dive must be deterministic per UTC day');
 assert.equal(d1.promptIds.length, 7, 'Daily Dive must contain 7 prompts');
 assert.equal(new Set(d1.promptIds).size, 7, 'Daily Dive must not repeat prompts');
-console.log('✓ Prompt bank (6 packs, 42 prompts, 25+ answers each) & Daily Dive passed');
+
+// Verify 20 consecutive Daily Dives within a cycle have zero overlapping prompts
+const dailyCycleUsed = new Set();
+for (let i = 0; i < 20; i += 1) {
+  const dayInfo = getDailyDiveInfo(new Date(Date.UTC(2026, 6, 15 + i)));
+  for (const id of dayInfo.promptIds) {
+    assert.ok(!dailyCycleUsed.has(id), `Daily Dive overlapped prompt ${id} on cycle day ${i}`);
+    dailyCycleUsed.add(id);
+  }
+}
+assert.equal(dailyCycleUsed.size, 140, '20-day Daily Dive cycle must deal 140 unique prompts');
+console.log('✓ Prompt bank (7 packs, 144 prompts, 18+ answers each) & 20-day Daily Dive cycle passed');
 
 // ---------- 3. Matcher & Bayesian rarity blending tests ----------
 assert.equal(normalizeAnswer('São Tomé and Príncipe!'), 'sao tome and principe');
 assert.equal(checkConstraints('racecar', { palindrome: true, minLength: 3 }).ok, true);
 assert.equal(checkConstraints('rocket', { palindrome: true, minLength: 3 }).ok, false);
 assert.equal(checkConstraints('apple', { startsWith: 'b' }).ok, false);
+assert.equal(checkConstraints('Uzbekistan', { noRepeatedLetters: true, alphaOnly: true }).ok, true);
+assert.equal(checkConstraints('Ivory Coast', { noRepeatedLetters: true, alphaOnly: true }).ok, false);
+assert.equal(checkConstraints('Yuzu', { minLetters: 4, maxLetters: 5, singleWord: true }).ok, true);
+assert.equal(checkConstraints('Sea Salt', { singleWord: true }).ok, false);
+assert.equal(checkConstraints('Fig', { minLetters: 4, maxLetters: 5 }).ok, false);
 
 const birdPrompt = PROMPT_MAP.get('ocean-water-bird');
 assert.equal(matchCuratedOrLearned('albatros', birdPrompt)?.canonicalLabel, 'Albatross');
@@ -123,12 +151,13 @@ assert.equal(matchCuratedOrLearned('BLUE FOOTED BOOBY', birdPrompt)?.canonicalLa
 const zPrompt = PROMPT_MAP.get('word-starts-z');
 assert.equal(matchCuratedOrLearned('aebra', zPrompt), null);
 
-// Rarity blending preserves base tiers on small samples and shifts with real crowd data
+// Rarity blending preserves base tiers on small samples, includes color, and shifts with real crowd data
 const freshSchooler = computeBlendedTier('schooler', 1, 1);
 const freshRare = computeBlendedTier('rare', 1, 1);
 const freshDeepCut = computeBlendedTier('deep_cut', 1, 1);
 const crowdedRare = computeBlendedTier('rare', 90, 100);
 assert.equal(freshSchooler.tierId, 'schooler', 'First schooler pick must score as schooler');
+assert.equal(freshSchooler.color, TIERS.schooler.color, 'computeBlendedTier must return tier color');
 assert.equal(freshRare.tierId, 'rare', 'First rare pick must score as rare');
 assert.equal(freshDeepCut.tierId, 'deep_cut', 'First deep_cut pick must score as deep_cut');
 assert.ok(
@@ -140,7 +169,7 @@ assert.equal(getOceanZone(500).id, 'twilight');
 assert.equal(getOceanZone(2500).id, 'midnight');
 assert.equal(getOceanZone(4800).id, 'abyssal');
 assert.equal(getOceanZone(6500).id, 'hadal');
-console.log('✓ Matcher, constraints, typo tolerance, rarity blending & ocean zones passed');
+console.log('✓ Matcher, new constraints, typo tolerance, color field, rarity blending & ocean zones passed');
 
 // ---------- 4. In-memory Cloudflare D1 mock ----------
 function createMockD1() {
@@ -150,6 +179,7 @@ function createMockD1() {
     learned_answers: new Map(),   // `${prompt_id}::${answer_key}` -> row
     dive_sessions: new Map(),     // id -> row
     leaderboard: new Map(),       // id -> row
+    generated_prompts: new Map(), // id -> row
   };
 
   function runSql(sql, params) {
@@ -157,6 +187,37 @@ function createMockD1() {
 
     if (/^CREATE (TABLE|INDEX)/i.test(clean)) {
       return { results: [], success: true };
+    }
+    if (clean.startsWith('SELECT COUNT(*) AS cnt FROM generated_prompts')) {
+      return { results: [{ cnt: tables.generated_prompts.size }], success: true };
+    }
+    if (clean.startsWith('INSERT INTO generated_prompts')) {
+      const [id, pack_id, category, question, question_norm, hint, featured_krillion_json, answers_json, constraints_json] = params;
+      const dup = [...tables.generated_prompts.values()].some((r) => r.question_norm === question_norm);
+      if (!dup) {
+        tables.generated_prompts.set(id, {
+          id,
+          pack_id,
+          category,
+          question,
+          question_norm,
+          hint,
+          featured_krillion_json,
+          answers_json,
+          constraints_json,
+          created_at: new Date().toISOString(),
+        });
+      }
+      return { results: [], success: true };
+    }
+    if (clean.includes('FROM generated_prompts WHERE id = ?')) {
+      const row = tables.generated_prompts.get(params[0]);
+      return { results: row ? [row] : [], success: true };
+    }
+    if (clean.includes('FROM generated_prompts ORDER BY created_at DESC LIMIT ?')) {
+      const limit = Number(params[0]) || 600;
+      const results = [...tables.generated_prompts.values()].slice(0, limit);
+      return { results, success: true };
     }
     if (clean.startsWith('INSERT INTO learned_answers')) {
       const [prompt_id, answer_key, canonical_label, base_tier, fun_note, source] = params;
@@ -401,10 +462,13 @@ assert.equal(health.ok, true);
 assert.equal(health.dbBound, true);
 assert.equal(health.dbReady, true);
 assert.equal(health.aiBound, true);
-assert.equal(health.promptsCount, 42);
+assert.equal(health.packsCount, 7);
+assert.equal(health.promptsCount, 144);
 
 const meta = await (await metaGet({ env: envBound })).json();
-assert.equal(meta.packs.length, 6);
+assert.equal(meta.packs.length, 7);
+assert.equal(meta.builtInCount, 144);
+assert.equal(meta.totalPromptsCount, 144);
 assert.ok(meta.daily.diveNumber >= 1);
 
 // Start Daily Dive (ensure no answers leaked)
@@ -467,11 +531,13 @@ assert.equal(timeoutRes.timedOut, true);
 assert.equal(timeoutRes.points, 0);
 
 // Constrained prompt fails locally BEFORE hitting AI
+const otherWordIds = PROMPTS.filter((p) => p.packId === 'words' && p.id !== 'word-starts-z').map((p) => p.id);
 const zDive = await (
   await divePost({
     request: makeJsonReq('https://example.pages.dev/api/dive', 'POST', {
       mode: 'pack',
       packId: 'words',
+      excludeIds: otherWordIds,
     }),
     env: envBound,
   })
@@ -490,11 +556,13 @@ assert.equal(badZ.accepted, false);
 assert.equal(aiCalls, 0, 'Constraint violation must fail locally with 0 AI calls');
 
 // Unseen answer on ocean-water-bird triggers Workers AI once & caches in D1
+const otherOceanIds = PROMPTS.filter((p) => p.packId === 'ocean' && p.id !== 'ocean-water-bird').map((p) => p.id);
 const aiDive1 = await (
   await divePost({
     request: makeJsonReq('https://example.pages.dev/api/dive', 'POST', {
       mode: 'pack',
       packId: 'ocean',
+      excludeIds: otherOceanIds,
     }),
     env: envBound,
   })
@@ -519,6 +587,7 @@ const aiDive2 = await (
     request: makeJsonReq('https://example.pages.dev/api/dive', 'POST', {
       mode: 'pack',
       packId: 'ocean',
+      excludeIds: otherOceanIds,
     }),
     env: envBound,
   })
@@ -641,6 +710,130 @@ const lbEndless = await (
 ).json();
 assert.equal(lbEndless.entries.length, 1);
 assert.equal(lbEndless.entries[0].diverName, 'Endless Ace');
+
+// Unseen-first excludeIds cycling across 18 back-to-back Classic dives (126 unique prompts, 0 repeats)
+const classicSeen = [];
+const classicSeenSet = new Set();
+for (let i = 0; i < 18; i += 1) {
+  const res = await (
+    await divePost({
+      request: makeJsonReq('https://example.pages.dev/api/dive', 'POST', {
+        mode: 'classic',
+        excludeIds: classicSeen,
+      }),
+      env: envBound,
+    })
+  ).json();
+  assert.equal(res.prompts.length, 7, `Classic dive ${i + 1} must return 7 prompts`);
+  assert.equal(res.cycledDeck, false, `Classic dive ${i + 1} should not wrap yet`);
+  for (const p of res.prompts) {
+    assert.ok(!classicSeenSet.has(p.id), `Duplicate prompt ${p.id} dealt on Classic dive ${i + 1}`);
+    classicSeenSet.add(p.id);
+    classicSeen.push(p.id);
+  }
+}
+assert.equal(classicSeenSet.size, 126, '18 Classic dives must deal 126 unique prompts');
+
+// 3 more Classic dives cross 144 -> must wrap cleanly with cycledDeck: true
+let sawCycled = false;
+for (let i = 0; i < 3; i += 1) {
+  const res = await (
+    await divePost({
+      request: makeJsonReq('https://example.pages.dev/api/dive', 'POST', {
+        mode: 'classic',
+        excludeIds: classicSeen,
+      }),
+      env: envBound,
+    })
+  ).json();
+  assert.equal(res.prompts.length, 7);
+  if (res.cycledDeck) sawCycled = true;
+  for (const p of res.prompts) {
+    classicSeen.push(p.id);
+  }
+}
+assert.equal(sawCycled, true, 'Classic dives past 144 prompts must report cycledDeck: true');
+
+// POST /api/prompts/mint with mocked Workers AI -> stored in D1, served by meta/dive, judged via /api/judge
+const mintMockAi = {
+  async run() {
+    return {
+      response: JSON.stringify({
+        packId: 'everyday',
+        question: 'Name something you keep in a glove box.',
+        hint: 'Common or obscure car glove compartment items.',
+        featuredKrillion: {
+          answer: 'Tire Tread Depth Gauge',
+          funFact: 'Measures millimeter tread grooves before rainy highway drives.',
+        },
+        answers: [
+          { label: 'Registration', tier: 'plankton' },
+          { label: 'Insurance Card', tier: 'plankton' },
+          { label: 'Napkins', tier: 'plankton' },
+          { label: 'Manual', tier: 'too_clever' },
+          { label: 'Pen', tier: 'too_clever' },
+          { label: 'Flashlight', tier: 'schooler' },
+          { label: 'Sunglasses', tier: 'schooler' },
+          { label: 'Ice Scraper', tier: 'schooler' },
+          { label: 'Tire Pressure Gauge', tier: 'rare' },
+          { label: 'First Aid Kit', tier: 'rare' },
+          { label: 'Spare Fuse', tier: 'deep_cut' },
+          { label: 'Emergency Whistle', tier: 'deep_cut' },
+          { label: 'Road Flare', tier: 'krillion' },
+          { label: 'Tire Tread Depth Gauge', tier: 'krillion' },
+        ],
+      }),
+    };
+  },
+};
+const envMint = { DB: mockDb, AI: mintMockAi };
+const mintedRes = await (
+  await mintPost({
+    request: makeJsonReq('https://example.pages.dev/api/prompts/mint', 'POST', { count: 1 }),
+    env: envMint,
+  })
+).json();
+assert.equal(mintedRes.ok, true);
+assert.equal(mintedRes.minted.length, 1);
+assert.ok(mintedRes.minted[0].id.startsWith('gen-everyday-'), 'Minted prompt id must start with gen-everyday-');
+assert.equal(mintedRes.generatedCount, 1);
+assert.equal(mintedRes.totalPromptsCount, 145);
+
+const metaAfterMint = await (await metaGet({ env: envMint })).json();
+assert.equal(metaAfterMint.generatedCount, 1);
+assert.equal(metaAfterMint.totalPromptsCount, 145);
+
+const everydayBuiltInIds = PROMPTS.filter((p) => p.packId === 'everyday').map((p) => p.id);
+const packWithGen = await (
+  await divePost({
+    request: makeJsonReq('https://example.pages.dev/api/dive', 'POST', {
+      mode: 'pack',
+      packId: 'everyday',
+      excludeIds: everydayBuiltInIds,
+    }),
+    env: envMint,
+  })
+).json();
+assert.ok(
+  packWithGen.prompts.some((p) => p.id === mintedRes.minted[0].id),
+  'Pack dive excluding built-in everyday prompts must deal the newly minted gen-everyday prompt'
+);
+
+const genJudge = await (
+  await judgePost({
+    request: makeJsonReq('https://example.pages.dev/api/judge', 'POST', {
+      sessionId: packWithGen.sessionId,
+      promptId: mintedRes.minted[0].id,
+      answer: 'Tire Tread Depth Gauge',
+    }),
+    env: envMint,
+  })
+).json();
+assert.equal(genJudge.accepted, true);
+assert.equal(genJudge.tier, 'krillion');
+assert.equal(genJudge.points, 100);
+assert.equal(typeof genJudge.color, 'string');
+console.log('✓ Unseen-first cycling, prompt minting, and gen-* judging tests passed');
 
 // Graceful unbound mode (no DB, no AI)
 const unboundHealth = await (await healthGet({ env: {} })).json();

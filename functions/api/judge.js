@@ -1,5 +1,6 @@
 import {
   ensureSchema,
+  getGeneratedPromptById,
   getLearnedAnswers,
   getSession,
   jsonResponse,
@@ -28,45 +29,57 @@ export async function onRequestPost({ request, env }) {
   const rawAnswer = typeof body.answer === 'string' ? body.answer : '';
   const timedOut = Boolean(body.timedOut);
 
-  const prompt = PROMPT_MAP.get(promptId);
-  if (!prompt) {
-    return jsonResponse({ error: 'Unknown prompt ID.' }, 404);
-  }
-
   let dbAvailable = false;
-  let session = null;
-  let existingRounds = [];
-  let promptIds = [];
-
   if (env?.DB) {
     try {
       await ensureSchema(env.DB);
       dbAvailable = true;
-      if (sessionId) {
-        session = await getSession(env.DB, sessionId);
-        if (session) {
-          existingRounds = JSON.parse(session.rounds_json || '[]');
-          promptIds = JSON.parse(session.prompt_ids_json || '[]');
-          if (session.mode === 'endless') {
-            const currentStepPromptId = promptIds[existingRounds.length];
-            if (!currentStepPromptId || currentStepPromptId !== promptId) {
-              return jsonResponse(
-                { error: 'This prompt has already been judged or is not the active round.' },
-                409
-              );
-            }
-          } else {
-            if (promptIds.length > 0 && !promptIds.includes(promptId)) {
-              return jsonResponse({ error: 'Prompt does not belong to this dive session.' }, 400);
-            }
-            if (existingRounds.some((r) => r.promptId === promptId)) {
-              return jsonResponse({ error: 'This prompt has already been judged in this session.' }, 409);
-            }
+    } catch {
+      dbAvailable = false;
+    }
+  }
+
+  let prompt = PROMPT_MAP.get(promptId) || null;
+  if (!prompt && dbAvailable && promptId.startsWith('gen-')) {
+    try {
+      prompt = await getGeneratedPromptById(env.DB, promptId);
+    } catch {
+      prompt = null;
+    }
+  }
+  if (!prompt) {
+    return jsonResponse({ error: 'Unknown prompt ID.' }, 404);
+  }
+
+  let session = null;
+  let existingRounds = [];
+  let promptIds = [];
+
+  if (dbAvailable && sessionId) {
+    try {
+      session = await getSession(env.DB, sessionId);
+      if (session) {
+        existingRounds = JSON.parse(session.rounds_json || '[]');
+        promptIds = JSON.parse(session.prompt_ids_json || '[]');
+        if (session.mode === 'endless') {
+          const currentStepPromptId = promptIds[existingRounds.length];
+          if (!currentStepPromptId || currentStepPromptId !== promptId) {
+            return jsonResponse(
+              { error: 'This prompt has already been judged or is not the active round.' },
+              409
+            );
+          }
+        } else {
+          if (promptIds.length > 0 && !promptIds.includes(promptId)) {
+            return jsonResponse({ error: 'Prompt does not belong to this dive session.' }, 400);
+          }
+          if (existingRounds.some((r) => r.promptId === promptId)) {
+            return jsonResponse({ error: 'This prompt has already been judged in this session.' }, 409);
           }
         }
       }
     } catch {
-      dbAvailable = false;
+      session = null;
     }
   }
 
@@ -120,7 +133,7 @@ export async function onRequestPost({ request, env }) {
     });
   }
 
-  // 2. Check curated prompt bank + D1 community-learned cache
+  // 2. Check curated/generated prompt bank + D1 community-learned cache
   let learnedRows = [];
   if (dbAvailable) {
     try {
@@ -130,7 +143,7 @@ export async function onRequestPost({ request, env }) {
     }
   }
 
-  let match = matchCuratedOrLearned(rawAnswer, prompt, learnedRows);
+  const match = matchCuratedOrLearned(rawAnswer, prompt, learnedRows);
   let verdict = null;
   let verifiedVia = '';
 
@@ -189,7 +202,7 @@ export async function onRequestPost({ request, env }) {
   if (!verdict) {
     return jsonResponse({
       accepted: false,
-      reason: `Couldn't verify "${rawAnswer.trim()}" for this prompt — try another answer!`,
+      reason: `Couldn't verify "${rawAnswer.trim()}" for this prompt — try another!`,
     });
   }
 
@@ -262,6 +275,7 @@ export async function onRequestPost({ request, env }) {
     points: scored.points,
     depthMeters: scored.depthMeters,
     emoji: scored.emoji,
+    color: scored.color,
     tagline: scored.tagline,
     crowdPct: scored.crowdPct,
     pickCount: scored.pickCount,

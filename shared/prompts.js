@@ -2,6 +2,7 @@
 // Zero Node imports — runs natively in Cloudflare Workers & Node 22.
 
 import { TIERS, getOceanZone } from './matcher.js';
+import { EXTRA_PROMPTS } from './promptsExtra.js';
 
 export { TIERS, getOceanZone };
 
@@ -13,6 +14,13 @@ const a = (label, tier, aliases = [], note = '') => ({
 });
 
 export const PACKS = [
+  {
+    id: 'everyday',
+    title: 'Everyday & Lateral',
+    subtitle: 'Clever objects, habits, and lateral pulls.',
+    accent: '#3fe0ff',
+    icon: 'spark',
+  },
   {
     id: 'ocean',
     title: 'Ocean & Wildlife',
@@ -57,7 +65,7 @@ export const PACKS = [
   },
 ];
 
-export const PROMPTS = [
+const BASE_PROMPTS = [
   // ======================== PACK 1: OCEAN & WILDLIFE ========================
   {
     id: 'ocean-water-bird',
@@ -1273,6 +1281,8 @@ export const PROMPTS = [
   },
 ];
 
+export const PROMPTS = [...BASE_PROMPTS, ...EXTRA_PROMPTS];
+
 export const PROMPT_MAP = new Map(PROMPTS.map((p) => [p.id, p]));
 
 function mulberry32(seed) {
@@ -1285,6 +1295,15 @@ function mulberry32(seed) {
   };
 }
 
+function seededShuffle(items, rng) {
+  const copy = [...items];
+  for (let i = copy.length - 1; i > 0; i -= 1) {
+    const j = Math.floor(rng() * (i + 1));
+    [copy[i], copy[j]] = [copy[j], copy[i]];
+  }
+  return copy;
+}
+
 export function getDailyDiveInfo(date = new Date()) {
   const year = date.getUTCFullYear();
   const month = String(date.getUTCMonth() + 1).padStart(2, '0');
@@ -1295,23 +1314,32 @@ export function getDailyDiveInfo(date = new Date()) {
   // Days since Krillion launch epoch (2026-07-15 UTC)
   const epochMs = Date.UTC(2026, 6, 15);
   const todayMs = Date.UTC(year, date.getUTCMonth(), date.getUTCDate());
-  const diveNumber = Math.max(1, Math.floor((todayMs - epochMs) / 86400000) + 1);
+  const dayIndex = Math.max(0, Math.floor((todayMs - epochMs) / 86400000));
+  const diveNumber = dayIndex + 1;
 
-  // Numeric seed from YYYYMMDD
-  const seed = Number(`${year}${month}${day}`);
-  const rng = mulberry32(seed);
+  const packPools = PACKS.map((pack) => PROMPTS.filter((p) => p.packId === pack.id));
+  const minPackSize = Math.min(...packPools.map((list) => list.length));
+  const roundsPerDive = 7;
 
-  // Pick 1 prompt from each pack (6 packs), then 1 bonus prompt from any remaining
-  const picked = [];
-  const shuffledPacks = [...PACKS].sort(() => rng() - 0.5);
-  for (const pack of shuffledPacks) {
-    const inPack = PROMPTS.filter((p) => p.packId === pack.id);
-    const chosen = inPack[Math.floor(rng() * inPack.length)];
-    picked.push(chosen);
+  let picked = [];
+  if (PACKS.length === roundsPerDive && minPackSize >= 1) {
+    // Non-overlapping cycle: every day draws 1 unique prompt from each of the 7 packs.
+    // With 20+ prompts per pack, 20 consecutive Daily Dives have zero overlap.
+    const cycleNumber = Math.floor(dayIndex / minPackSize);
+    const dayInCycle = dayIndex % minPackSize;
+    const cycleRng = mulberry32(20260715 + cycleNumber * 7919);
+    const dayPrompts = packPools.map((pool) => seededShuffle(pool, cycleRng)[dayInCycle]);
+    const orderRng = mulberry32(Number(`${year}${month}${day}`));
+    picked = seededShuffle(dayPrompts, orderRng);
+  } else {
+    const daysPerCycle = Math.max(1, Math.floor(PROMPTS.length / roundsPerDive));
+    const cycleNumber = Math.floor(dayIndex / daysPerCycle);
+    const dayInCycle = dayIndex % daysPerCycle;
+    const cycleRng = mulberry32(20260715 + cycleNumber * 7919);
+    const shuffledAll = seededShuffle(PROMPTS, cycleRng);
+    const start = dayInCycle * roundsPerDive;
+    picked = shuffledAll.slice(start, start + roundsPerDive);
   }
-  const pickedIds = new Set(picked.map((p) => p.id));
-  const remaining = PROMPTS.filter((p) => !pickedIds.has(p.id));
-  picked.push(remaining[Math.floor(rng() * remaining.length)]);
 
   const dateLabel = new Intl.DateTimeFormat('en-US', {
     month: 'short',

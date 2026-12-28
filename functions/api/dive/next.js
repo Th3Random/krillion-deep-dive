@@ -1,5 +1,6 @@
 import {
   ensureSchema,
+  getGeneratedPrompts,
   getPromptTotals,
   getSession,
   jsonResponse,
@@ -19,30 +20,49 @@ export async function onRequestPost({ request, env }) {
   const clientSeen = Array.isArray(body.seenPromptIds)
     ? body.seenPromptIds.filter((id) => typeof id === 'string')
     : [];
+  const excludeIds = Array.isArray(body.excludeIds)
+    ? body.excludeIds.filter((id) => typeof id === 'string').slice(0, 600)
+    : [];
 
-  let seenSet = new Set(clientSeen);
+  const sessionSeenSet = new Set(clientSeen);
+  const globalSeenSet = new Set([...clientSeen, ...excludeIds]);
   let session = null;
+  let generatedPrompts = [];
 
-  if (env?.DB && sessionId) {
+  if (env?.DB) {
     try {
       await ensureSchema(env.DB);
-      session = await getSession(env.DB, sessionId);
-      if (session) {
-        if (session.mode !== 'endless') {
-          return jsonResponse({ error: 'Only Endless dives can request extra prompts.' }, 400);
+      generatedPrompts = await getGeneratedPrompts(env.DB, 600);
+      if (sessionId) {
+        session = await getSession(env.DB, sessionId);
+        if (session) {
+          if (session.mode !== 'endless') {
+            return jsonResponse({ error: 'Only Endless dives can request extra prompts.' }, 400);
+          }
+          const storedIds = JSON.parse(session.prompt_ids_json || '[]');
+          for (const id of storedIds) {
+            sessionSeenSet.add(id);
+            globalSeenSet.add(id);
+          }
         }
-        const storedIds = JSON.parse(session.prompt_ids_json || '[]');
-        for (const id of storedIds) seenSet.add(id);
       }
     } catch {
       session = null;
     }
   }
 
-  let pool = PROMPTS.filter((p) => !seenSet.has(p.id));
+  const combinedPool = [...PROMPTS, ...generatedPrompts];
+  let pool = combinedPool.filter((p) => !globalSeenSet.has(p.id));
+  let cycledDeck = false;
   if (pool.length === 0) {
-    pool = [...PROMPTS];
+    pool = combinedPool.filter((p) => !sessionSeenSet.has(p.id));
+    cycledDeck = true;
   }
+  if (pool.length === 0) {
+    pool = [...combinedPool];
+    cycledDeck = true;
+  }
+
   const nextPrompt = pool[Math.floor(Math.random() * pool.length)];
 
   let totalPlays = 0;
@@ -60,5 +80,7 @@ export async function onRequestPost({ request, env }) {
 
   return jsonResponse({
     prompt: sanitizePromptForClient(nextPrompt, totalPlays),
+    cycledDeck,
+    totalPoolSize: combinedPool.length,
   });
 }

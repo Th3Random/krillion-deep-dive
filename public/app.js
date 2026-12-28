@@ -1,25 +1,21 @@
-import { createOceanCanvas } from './oceanCanvas.js';
 import { createSoundEngine } from './audio.js';
+import { createOceanCanvas } from './oceanCanvas.js';
 
-const STORAGE_PROFILE = 'krillion_profile_v1';
-const STORAGE_HISTORY = 'krillion_history_v1';
-
-const BADGE_EMOJI = {
-  krill: '🦐',
-  nautilus: '🐚',
-  angler: '🐠',
-  manta: '🦈',
-  squid: '🦑',
-  narwhal: '🐋',
+const STORAGE_KEYS = {
+  profile: 'krillion_profile_v1',
+  history: 'krillion_history_v1',
+  seen: 'krillion_seen_prompts_v2',
+  sound: 'krillion_sound_v1',
 };
 
-const PACK_EMOJI = {
-  ocean: '🐋',
-  geography: '🧭',
-  science: '🪐',
-  food: '🍋',
-  culture: '🎭',
-  words: '✒️',
+const TIER_COLORS = {
+  plankton: '#7fa6c2',
+  too_clever: '#f0a843',
+  schooler: '#3fe0ff',
+  rare: '#4bf5a8',
+  deep_cut: '#ff5c7c',
+  krillion: '#ffe066',
+  miss: '#4e6375',
 };
 
 const TIER_EMOJI = {
@@ -29,1029 +25,1272 @@ const TIER_EMOJI = {
   rare: '🟧',
   deep_cut: '🟥',
   krillion: '🦐',
-  miss: '⬜',
+  miss: '⬛',
 };
 
-const OCEAN_ZONES = [
-  { id: 'sunlight', name: 'Sunlight Zone', min: 0 },
-  { id: 'twilight', name: 'Twilight Zone', min: 200 },
-  { id: 'midnight', name: 'Midnight Zone', min: 1000 },
-  { id: 'abyssal', name: 'Abyssal Zone', min: 4000 },
-  { id: 'hadal', name: 'Hadal Trench', min: 6000 },
+const BADGES = [
+  { id: 'krill', emoji: '🦐', label: 'Krill' },
+  { id: 'nautilus', emoji: '🐚', label: 'Nautilus' },
+  { id: 'angler', emoji: '🐡', label: 'Angler' },
+  { id: 'manta', emoji: '🦈', label: 'Manta' },
+  { id: 'squid', emoji: '🦑', label: 'Squid' },
+  { id: 'narwhal', emoji: '🐋', label: 'Narwhal' },
 ];
 
-function getZone(depth) {
-  for (let i = OCEAN_ZONES.length - 1; i >= 0; i -= 1) {
-    if (depth >= OCEAN_ZONES[i].min) return OCEAN_ZONES[i];
-  }
-  return OCEAN_ZONES[0];
-}
+const RING_CIRCUMFERENCE = 2 * Math.PI * 20; // r=20 -> 125.66
 
-function loadJson(key, fallback) {
+const state = {
+  view: 'title',       // 'title' | 'play' | 'report'
+  phase: 'idle',       // 'idle' | 'prompt' | 'diving' | 'reveal'
+  mode: 'daily',       // 'daily' | 'classic' | 'endless' | 'pack'
+  packId: '',
+  diveKey: '',
+  sessionId: '',
+  prompts: [],
+  seenInSession: [],
+  roundIndex: 0,
+  rounds: [],
+  depth: 0,
+  points: 0,
+  krillionHits: 0,
+  airTanks: 3,
+  isJudging: false,
+  timerMs: 25000,
+  remainingMs: 25000,
+  lastTickTs: 0,
+  timerRaf: 0,
+  lastSecondBeep: -1,
+  diveToken: 0,
+  revealReadyAt: 0,
+  activeModal: null,
+  lbScope: 'daily',
+  postedSessionIds: new Set(),
+  meta: null,
+  profile: { name: 'Deep Diver', badge: 'krill' },
+};
+
+const $ = (id) => document.getElementById(id);
+
+const el = {
+  canvas: $('ocean-canvas'),
+  viewTitle: $('view-title'),
+  viewPlay: $('view-play'),
+  viewReport: $('view-report'),
+
+  btnMenuOpen: $('btn-menu-open'),
+  btnSound: $('btn-sound'),
+  iconSoundOn: $('icon-sound-on'),
+  iconSoundOff: $('icon-sound-off'),
+  btnTopStandings: $('btn-top-standings'),
+  btnProfileOpen: $('btn-profile-open'),
+  headerBadgeEmoji: $('header-badge-emoji'),
+
+  btnHowToPlay: $('btn-how-to-play'),
+  btnStartDaily: $('btn-start-daily'),
+  btnStartClassic: $('btn-start-classic'),
+  btnOpenPacks: $('btn-open-packs'),
+  btnStartEndless: $('btn-start-endless'),
+  btnOpenStandings: $('btn-open-standings'),
+  titleMetaStrip: $('title-meta-strip'),
+  dailyBestNote: $('daily-best-note'),
+
+  hudDepth: $('hud-depth'),
+  hudScore: $('hud-score'),
+  hudPips: $('hud-pips'),
+  hudTanks: $('hud-tanks'),
+  hudRoundLabel: $('hud-round-label'),
+
+  promptStage: $('prompt-stage'),
+  promptKicker: $('prompt-kicker'),
+  promptCategory: $('prompt-category'),
+  promptQuestion: $('prompt-question'),
+  promptHint: $('prompt-hint'),
+  feedbackLine: $('feedback-line'),
+
+  inputDock: $('input-dock'),
+  answerForm: $('answer-form'),
+  answerInput: $('answer-input'),
+  btnSubmit: $('btn-submit-answer'),
+  btnSkip: $('btn-skip-prompt'),
+  btnSurfaceEndless: $('btn-surface-endless'),
+  timerRing: document.querySelector('.timer-ring'),
+  timerRingFg: $('timer-ring-fg'),
+  timerNum: $('timer-num'),
+  timerFill: $('timer-fill'),
+
+  revealOverlay: $('reveal-overlay'),
+  revealContent: $('reveal-content'),
+  revealTier: $('reveal-tier'),
+  revealAnswer: $('reveal-answer'),
+  revealStats: $('reveal-stats'),
+  revealNote: $('reveal-note'),
+  revealGem: $('reveal-gem'),
+  revealCtaBar: $('reveal-cta-bar'),
+  btnNextRound: $('btn-next-round'),
+
+  reportKicker: $('report-kicker'),
+  reportZone: $('report-zone'),
+  reportDepth: $('report-depth'),
+  reportScore: $('report-score'),
+  reportKrillions: $('report-krillions'),
+  reportStatus: $('report-status'),
+  reportBreakdown: $('report-breakdown'),
+  btnCopyResult: $('btn-copy-result'),
+  btnCopyDiscord: $('btn-copy-discord'),
+  btnPostStandings: $('btn-post-standings'),
+  btnDiveAgain: $('btn-dive-again'),
+  btnReportHome: $('btn-report-home'),
+
+  modalBackdrop: $('modal-backdrop'),
+  modalMenu: $('modal-menu'),
+  modalHowto: $('modal-howto'),
+  modalPacks: $('modal-packs'),
+  modalStandings: $('modal-standings'),
+  modalLog: $('modal-log'),
+  modalProfile: $('modal-profile'),
+
+  packsPoolSummary: $('packs-pool-summary'),
+  packsGrid: $('packs-grid'),
+  btnMintPrompt: $('btn-mint-prompt'),
+  mintStatus: $('mint-status'),
+  lbBody: $('lb-body'),
+  logStats: $('log-stats'),
+  logSeenText: $('log-seen-text'),
+  logHistory: $('log-history'),
+  btnResetSeen: $('btn-reset-seen'),
+  profileForm: $('profile-form'),
+  profileNameInput: $('profile-name-input'),
+  badgeGrid: $('badge-grid'),
+};
+
+const sound = createSoundEngine();
+const ocean = createOceanCanvas(el.canvas);
+
+// ---------- LocalStorage helpers ----------
+function readJson(key, fallback) {
   try {
-    const raw = window.localStorage.getItem(key);
+    const raw = localStorage.getItem(key);
     return raw ? JSON.parse(raw) : fallback;
   } catch {
     return fallback;
   }
 }
 
-function saveJson(key, value) {
+function writeJson(key, val) {
   try {
-    window.localStorage.setItem(key, JSON.stringify(value));
+    localStorage.setItem(key, JSON.stringify(val));
   } catch {
-    // Ignore storage quota / privacy errors
+    // Ignore storage quota errors
   }
 }
 
-function fmtMeters(m) {
-  return `${Math.round(Number(m) || 0).toLocaleString('en-US')} m`;
+function loadProfile() {
+  const saved = readJson(STORAGE_KEYS.profile, null);
+  if (saved && typeof saved.name === 'string') {
+    const badgeOk = BADGES.some((b) => b.id === saved.badge);
+    state.profile = {
+      name: saved.name.slice(0, 24) || 'Deep Diver',
+      badge: badgeOk ? saved.badge : 'krill',
+    };
+  }
+  const badgeObj = BADGES.find((b) => b.id === state.profile.badge) || BADGES[0];
+  el.headerBadgeEmoji.textContent = badgeObj.emoji;
 }
 
-function el(id) {
-  return document.getElementById(id);
+function getSeenIds() {
+  const arr = readJson(STORAGE_KEYS.seen, []);
+  return Array.isArray(arr) ? arr.filter((x) => typeof x === 'string') : [];
 }
 
-const state = {
-  meta: null,
-  profile: loadJson(STORAGE_PROFILE, { name: 'Deep Diver', badge: 'krill' }),
-  history: loadJson(STORAGE_HISTORY, []),
-  activeView: 'home',
-  lbScope: 'daily',
-  dive: null,
-  timerHandle: null,
-  timerEndsAt: 0,
-  lastTickNow: 0,
-  lastTickSec: 99,
-  isStarting: false,
-  isJudging: false,
-  isRevealed: false,
-  revealedAt: 0,
-};
-
-const ocean = createOceanCanvas(el('ocean-canvas'));
-const sound = createSoundEngine();
-
-// ======================== NAVIGATION & PROFILE ========================
-function setZoneTheme(depth) {
-  const zone = getZone(depth);
-  document.documentElement.setAttribute('data-zone', zone.id);
-  ocean.setDepth(depth);
-  return zone;
+function markSeenIds(ids, resetFirst = false) {
+  const base = resetFirst ? [] : getSeenIds();
+  const set = new Set(base);
+  for (const id of ids) {
+    if (typeof id === 'string' && id) set.add(id);
+  }
+  writeJson(STORAGE_KEYS.seen, [...set].slice(-600));
 }
 
-function showView(viewId) {
-  state.activeView = viewId;
-  document.querySelectorAll('.view').forEach((sec) => {
-    sec.classList.toggle('is-active', sec.id === `view-${viewId}`);
-  });
-  document.querySelectorAll('.nav-tab').forEach((btn) => {
-    btn.classList.toggle('is-active', btn.dataset.view === viewId);
-  });
+function getHistory() {
+  const h = readJson(STORAGE_KEYS.history, null);
+  if (h && Array.isArray(h.dives)) return h;
+  return { dives: [], streak: 0, lastDailyDate: '', bestDepth: 0, totalKrillions: 0 };
+}
 
-  if (viewId !== 'play') {
-    stopTimer();
-    state.isJudging = false;
-    state.isRevealed = false;
-    if (viewId !== 'summary') {
-      setZoneTheme(0);
+function recordDiveHistory(entry) {
+  const hist = getHistory();
+  hist.dives.unshift(entry);
+  hist.dives = hist.dives.slice(0, 40);
+  hist.bestDepth = Math.max(hist.bestDepth || 0, entry.depth || 0);
+  hist.totalKrillions = (hist.totalKrillions || 0) + (entry.krillionHits || 0);
+
+  if (entry.mode === 'daily' && entry.dateStr) {
+    if (hist.lastDailyDate !== entry.dateStr) {
+      const prev = hist.lastDailyDate ? new Date(`${hist.lastDailyDate}T00:00:00Z`) : null;
+      const cur = new Date(`${entry.dateStr}T00:00:00Z`);
+      const diffDays = prev ? Math.round((cur - prev) / 86400000) : 99;
+      hist.streak = diffDays === 1 ? (hist.streak || 0) + 1 : 1;
+      hist.lastDailyDate = entry.dateStr;
     }
   }
-  if (viewId === 'home') {
-    renderDailyStatus();
+
+  writeJson(STORAGE_KEYS.history, hist);
+  refreshTitleMeta();
+}
+
+function getZoneName(depth) {
+  if (depth >= 6000) return 'HADAL TRENCH';
+  if (depth >= 4000) return 'ABYSSAL PLAIN';
+  if (depth >= 1000) return 'MIDNIGHT ZONE';
+  if (depth >= 200) return 'TWILIGHT ZONE';
+  return 'SUNLIGHT ZONE';
+}
+
+function clearNode(node) {
+  while (node.firstChild) node.removeChild(node.firstChild);
+}
+
+// ---------- Views & Modals ----------
+function setView(viewName) {
+  state.view = viewName;
+  document.body.classList.toggle('in-play', viewName === 'play');
+  document.body.classList.toggle('in-report', viewName === 'report');
+  el.viewTitle.classList.toggle('is-active', viewName === 'title');
+  el.viewPlay.classList.toggle('is-active', viewName === 'play');
+  el.viewReport.classList.toggle('is-active', viewName === 'report');
+  if (viewName === 'title') {
+    state.phase = 'idle';
+    ocean.clearReveal();
+    ocean.setPhase('title');
+    stopTimer();
+    refreshTitleMeta();
   }
-  if (viewId === 'leaderboard') {
-    loadLeaderboard(state.lbScope);
+}
+
+function openModal(name) {
+  closeModal(false);
+  state.activeModal = name;
+  stopTimer();
+  const map = {
+    menu: el.modalMenu,
+    howto: el.modalHowto,
+    packs: el.modalPacks,
+    standings: el.modalStandings,
+    log: el.modalLog,
+    profile: el.modalProfile,
+  };
+  const target = map[name];
+  if (!target) return;
+  el.modalBackdrop.classList.remove('is-hidden');
+  target.classList.remove('is-hidden');
+
+  if (name === 'packs') renderPacksModal();
+  if (name === 'standings') loadLeaderboard(state.lbScope);
+  if (name === 'log') renderLogModal();
+  if (name === 'profile') renderProfileModal();
+}
+
+function closeModal(resumeTimer = true) {
+  state.activeModal = null;
+  el.modalBackdrop.classList.add('is-hidden');
+  [
+    el.modalMenu,
+    el.modalHowto,
+    el.modalPacks,
+    el.modalStandings,
+    el.modalLog,
+    el.modalProfile,
+  ].forEach((panel) => panel.classList.add('is-hidden'));
+  if (resumeTimer && state.view === 'play' && state.phase === 'prompt' && !state.isJudging && state.remainingMs > 0) {
+    startTimer(state.timerMs / 1000, true);
   }
-  if (viewId === 'log') {
-    renderDiveLog();
-  }
 }
 
-function renderProfileHeader() {
-  el('header-badge-emoji').textContent = BADGE_EMOJI[state.profile.badge] || '🦐';
-  el('header-diver-name').textContent = state.profile.name || 'Deep Diver';
-  el('submit-diver-name').value = state.profile.name || 'Deep Diver';
-}
-
-function openProfileModal() {
-  el('profile-name-input').value = state.profile.name || '';
-  document.querySelectorAll('.badge-opt').forEach((btn) => {
-    btn.classList.toggle('is-selected', btn.dataset.badge === state.profile.badge);
-  });
-  el('profile-modal').classList.remove('is-hidden');
-  el('profile-name-input').focus();
-}
-
-function closeProfileModal() {
-  el('profile-modal').classList.add('is-hidden');
-}
-
-function isProfileModalOpen() {
-  return !el('profile-modal').classList.contains('is-hidden');
-}
-
-function renderDailyStatus() {
-  const note = el('daily-best-note');
-  if (!note || !state.meta?.daily?.diveKey) {
-    note?.classList.add('is-hidden');
-    return;
-  }
-  const todayRuns = state.history.filter(
-    (h) => h.mode === 'daily' && h.diveKey === state.meta.daily.diveKey
-  );
-  if (todayRuns.length === 0) {
-    note.classList.add('is-hidden');
-    return;
-  }
-  const best = todayRuns.reduce((max, h) => Math.max(max, h.totalDepth || 0), 0);
-  note.textContent = `Today’s best dive: ${fmtMeters(best)} (${getZone(best).name})`;
-  note.classList.remove('is-hidden');
-}
-
-// ======================== META & PACKS ========================
+// ---------- Meta & Title ----------
 async function fetchMeta() {
   try {
     const res = await fetch('/api/meta');
     if (!res.ok) return;
-    const data = await res.json();
-    state.meta = data;
-    if (data.daily) {
-      el('daily-meta-label').textContent = `DAILY DIVE #${data.daily.diveNumber} · ${data.daily.dateLabel.toUpperCase()}`;
-    }
-    renderPacks(data.packs || []);
-    renderDailyStatus();
+    state.meta = await res.json();
+    refreshTitleMeta();
+    if (state.activeModal === 'packs') renderPacksModal();
   } catch {
-    el('daily-meta-label').textContent = 'DAILY DIVE';
+    // Non-fatal; title renders cleanly without meta
   }
 }
 
-function renderPacks(packs) {
-  const grid = el('packs-grid');
-  grid.innerHTML = '';
-  for (const pack of packs) {
-    const card = document.createElement('article');
-    card.className = 'pack-card surface-panel';
+function refreshTitleMeta() {
+  const hist = getHistory();
+  const diveNum = state.meta?.daily?.diveNumber || 1;
+  const totalPool = state.meta?.totalPromptsCount || 144;
+  el.titleMetaStrip.textContent = `DIVE #${diveNum} · STREAK ${hist.streak || 0} · ${totalPool} PROMPTS`;
 
-    const icon = document.createElement('div');
-    icon.className = 'pack-icon';
-    icon.textContent = PACK_EMOJI[pack.id] || '🌊';
-
-    const title = document.createElement('h3');
-    title.textContent = pack.title;
-
-    const desc = document.createElement('p');
-    desc.textContent = pack.subtitle;
-
-    const footer = document.createElement('div');
-    footer.className = 'pack-footer';
-
-    const count = document.createElement('span');
-    count.className = 'pack-count';
-    count.textContent = `${pack.promptCount || 7} prompts`;
-
-    const btn = document.createElement('button');
-    btn.type = 'button';
-    btn.className = 'btn btn-outline';
-    btn.textContent = 'Dive Pack';
-    btn.addEventListener('click', () => startDive('pack', pack.id, pack.title));
-
-    footer.append(count, btn);
-    card.append(icon, title, desc, footer);
-    grid.appendChild(card);
+  const todayStr = state.meta?.daily?.dateStr;
+  if (todayStr) {
+    const todaysDives = hist.dives.filter((d) => d.mode === 'daily' && d.dateStr === todayStr);
+    if (todaysDives.length > 0) {
+      const best = todaysDives.reduce((m, d) => (d.depth > m.depth ? d : m), todaysDives[0]);
+      el.dailyBestNote.textContent = `Today’s best: ${best.depth.toLocaleString()}m · ${best.points} pts`;
+      el.dailyBestNote.classList.remove('is-hidden');
+    } else {
+      el.dailyBestNote.classList.add('is-hidden');
+    }
   }
 }
 
-// ======================== DIVE GAME LOOP ========================
+// ---------- HUD & Pips ----------
+function updateHud({ depth = state.depth, score = state.points } = {}) {
+  el.hudDepth.textContent = `${Math.round(depth).toLocaleString()}m`;
+  document.body.classList.toggle('at-surface', depth < 90);
+  el.hudScore.textContent = String(score);
+
+  if (state.mode === 'endless') {
+    el.hudPips.classList.add('is-hidden');
+    el.hudTanks.classList.remove('is-hidden');
+    clearNode(el.hudTanks);
+    for (let i = 0; i < 3; i += 1) {
+      const tank = document.createElement('span');
+      tank.className = `o2-tank${i >= state.airTanks ? ' is-empty' : ''}`;
+      tank.textContent = 'O2';
+      el.hudTanks.appendChild(tank);
+    }
+    el.hudRoundLabel.textContent = `DEPTH ROUND ${state.roundIndex + 1}`;
+    el.promptKicker.textContent = `ENDLESS · ROUND ${state.roundIndex + 1}`;
+    el.btnSurfaceEndless.classList.remove('is-hidden');
+  } else {
+    el.hudTanks.classList.add('is-hidden');
+    el.hudPips.classList.remove('is-hidden');
+    el.btnSurfaceEndless.classList.add('is-hidden');
+    const total = state.prompts.length || 7;
+    clearNode(el.hudPips);
+    for (let i = 0; i < total; i += 1) {
+      const pip = document.createElement('span');
+      pip.className = 'hud-pip';
+      const round = state.rounds[i];
+      if (round) {
+        if (round.accepted) {
+          pip.style.background = TIER_COLORS[round.tierId] || TIER_COLORS.schooler;
+          pip.style.borderColor = '#eef6fb';
+        } else {
+          pip.classList.add('is-miss');
+        }
+      } else if (i === state.roundIndex && state.phase !== 'reveal') {
+        pip.classList.add('is-current');
+      } else if (i === state.roundIndex && state.phase === 'diving') {
+        pip.classList.add('is-current');
+      }
+      el.hudPips.appendChild(pip);
+    }
+    const label = `PROMPT ${Math.min(state.roundIndex + 1, total)} OF ${total}`;
+    el.hudRoundLabel.textContent = label;
+    el.promptKicker.textContent = label;
+  }
+}
+
+// ---------- Timer ----------
 function stopTimer() {
-  if (state.timerHandle) {
-    window.clearInterval(state.timerHandle);
-    state.timerHandle = null;
+  if (state.timerRaf) {
+    cancelAnimationFrame(state.timerRaf);
+    state.timerRaf = 0;
   }
 }
 
-function startTimer(seconds = 25) {
+function renderTimerVisual() {
+  const frac = Math.max(0, Math.min(1, state.remainingMs / state.timerMs));
+  const secs = Math.ceil(state.remainingMs / 1000);
+  el.timerNum.textContent = String(Math.max(0, secs));
+  el.timerRingFg.style.strokeDashoffset = String(RING_CIRCUMFERENCE * (1 - frac));
+  el.timerFill.style.transform = `scaleX(${frac})`;
+
+  const urgent = secs <= 5 && state.remainingMs > 0;
+  el.timerRing.classList.toggle('is-urgent', urgent);
+  el.timerFill.classList.toggle('is-urgent', urgent);
+}
+
+function startTimer(durationSec = 25, preserveRemaining = false) {
   stopTimer();
-  const durationMs = seconds * 1000;
-  const startNow = Date.now();
-  state.timerEndsAt = startNow + durationMs;
-  state.lastTickNow = startNow;
-  state.lastTickSec = seconds + 1;
+  state.timerMs = durationSec * 1000;
+  if (!preserveRemaining) {
+    state.remainingMs = state.timerMs;
+    state.lastSecondBeep = -1;
+  }
+  state.lastTickTs = performance.now();
+  renderTimerVisual();
 
-  const fill = el('timer-fill');
-  const num = el('timer-num');
-  fill.classList.remove('is-low');
-  num.classList.remove('is-low');
-  fill.style.width = '100%';
-  num.textContent = `${seconds.toFixed(1)}s`;
-
-  state.timerHandle = window.setInterval(() => {
-    const now = Date.now();
-    const delta = now - state.lastTickNow;
-    state.lastTickNow = now;
-
-    // Pause clock while waiting on server/AI verdict so network latency never steals time
-    if (state.isJudging) {
-      state.timerEndsAt += delta;
+  const tick = (now) => {
+    if (state.phase !== 'prompt' || state.isJudging || state.activeModal || state.view !== 'play') {
+      state.timerRaf = 0;
       return;
     }
+    const delta = now - state.lastTickTs;
+    state.lastTickTs = now;
+    state.remainingMs = Math.max(0, state.remainingMs - delta);
+    renderTimerVisual();
 
-    const remainingMs = Math.max(0, state.timerEndsAt - now);
-    const remSec = remainingMs / 1000;
-    const pct = (remainingMs / durationMs) * 100;
-
-    fill.style.width = `${pct}%`;
-    num.textContent = `${remSec.toFixed(1)}s`;
-
-    const isLow = remSec <= 5 && remSec > 0;
-    fill.classList.toggle('is-low', isLow);
-    num.classList.toggle('is-low', isLow);
-
-    if (isLow) {
-      const whole = Math.ceil(remSec);
-      if (whole < state.lastTickSec) {
-        state.lastTickSec = whole;
-        sound.tick();
-      }
+    const secsLeft = Math.ceil(state.remainingMs / 1000);
+    if (secsLeft <= 5 && secsLeft > 0 && secsLeft !== state.lastSecondBeep) {
+      state.lastSecondBeep = secsLeft;
+      sound.tick();
     }
 
-    if (remainingMs <= 0) {
-      stopTimer();
-      handleTimeout();
+    if (state.remainingMs <= 0) {
+      state.timerRaf = 0;
+      handlePassOrTimeout(true);
+      return;
     }
-  }, 80);
+    state.timerRaf = requestAnimationFrame(tick);
+  };
+  state.timerRaf = requestAnimationFrame(tick);
 }
 
-function updateDepthHud(triggerPlunge = false) {
-  const depth = state.dive?.totalDepth || 0;
-  const points = state.dive?.totalPoints || 0;
-  const krillions = state.dive?.krillionHits || 0;
-  const zone = setZoneTheme(depth);
+// ---------- Starting & Playing Dives ----------
+async function startDive(mode, packId = '') {
+  closeModal(false);
+  stopTimer();
+  const token = ++state.diveToken;
 
-  const maxScale =
-    state.dive?.mode === 'endless' ? Math.max(7000, depth + 1500) : 7000;
-  const pct = Math.min(100, (depth / maxScale) * 100);
+  state.mode = mode;
+  state.packId = packId;
+  state.roundIndex = 0;
+  state.rounds = [];
+  state.depth = 0;
+  state.points = 0;
+  state.krillionHits = 0;
+  state.airTanks = 3;
+  state.isJudging = false;
+  state.seenInSession = [];
+  state.sessionId = '';
+  state.diveKey = '';
 
-  el('gauge-depth').textContent = fmtMeters(depth);
-  el('gauge-zone').textContent = zone.name;
-  el('gauge-points').textContent = String(points);
-  el('gauge-krillions').textContent = String(krillions);
-  el('gauge-fill').style.height = `${pct}%`;
-  el('gauge-diver').style.top = `${pct}%`;
+  ocean.clearReveal();
+  ocean.snapToDepth(0);
+  ocean.setPhase('prompt');
+  setView('play');
+  updateHud({ depth: 0, score: 0 });
+  el.revealOverlay.classList.add('is-hidden');
+  el.revealCtaBar.classList.add('is-hidden');
+  el.promptStage.classList.remove('is-hidden-anim');
+  el.inputDock.classList.remove('is-hidden-anim');
+  el.promptQuestion.textContent = 'Preparing descent…';
+  el.promptHint.textContent = '▼ rarer answers sink deeper ▼';
+  el.feedbackLine.textContent = '';
+  el.answerInput.value = '';
+  el.answerInput.disabled = true;
+  el.btnSubmit.disabled = true;
 
-  el('mobile-depth-val').textContent = fmtMeters(depth);
-  el('mobile-zone-val').textContent = zone.name;
-  el('mobile-pts-val').textContent = `${points} pts`;
-  el('mobile-depth-fill').style.width = `${pct}%`;
-
-  if (triggerPlunge) {
-    const diver = el('gauge-diver');
-    diver.classList.remove('is-plunging');
-    void diver.offsetWidth;
-    diver.classList.add('is-plunging');
-  }
-}
-
-function renderPips() {
-  const wrap = el('round-pips');
-  wrap.innerHTML = '';
-  if (!state.dive || state.dive.mode === 'endless') return;
-  const total = state.dive.prompts.length;
-  for (let i = 0; i < total; i += 1) {
-    const pip = document.createElement('span');
-    pip.className = 'round-pip';
-    const round = state.dive.rounds[i];
-    if (round) {
-      pip.classList.add(`p-${round.tierId || 'miss'}`);
-    } else if (i === state.dive.index) {
-      pip.classList.add('is-current');
-    }
-    wrap.appendChild(pip);
-  }
-}
-
-async function startDive(mode, packId = '', packTitle = '') {
-  if (state.isStarting) return;
-  state.isStarting = true;
-  state.dive = null;
-  showView('play');
-  el('prompt-question').textContent = 'Preparing your dive…';
-  el('prompt-hint').textContent = '';
-  el('reveal-panel').classList.add('is-hidden');
-  el('answer-form').classList.remove('is-hidden');
-  el('prompt-footer-row').classList.remove('is-hidden');
-  el('feedback-line').textContent = '';
-  el('answer-input').disabled = true;
-  el('btn-submit-answer').disabled = true;
+  sound.unlock();
 
   try {
+    const excludeIds = mode === 'daily' ? [] : getSeenIds();
     const res = await fetch('/api/dive', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ mode, packId }),
+      body: JSON.stringify({ mode, packId, excludeIds }),
     });
     const data = await res.json();
-    if (!res.ok) {
-      throw new Error(data.error || 'Could not start dive.');
+    if (token !== state.diveToken) return;
+    if (!res.ok || !Array.isArray(data.prompts) || data.prompts.length === 0) {
+      el.feedbackLine.textContent = data.error || 'Could not start dive. Try again.';
+      return;
     }
 
-    const modeLabels = {
-      daily: `DAILY DIVE #${data.diveNumber || ''}`.trim(),
-      classic: 'CLASSIC DIVE',
-      endless: 'ENDLESS DESCENT',
-      pack: (packTitle || packId || 'PACK DIVE').toUpperCase(),
-    };
+    state.sessionId = data.sessionId || '';
+    state.diveKey = data.diveKey || mode;
+    state.prompts = data.prompts;
+    state.seenInSession = data.prompts.map((p) => p.id);
+    if (mode !== 'daily') {
+      markSeenIds(state.seenInSession, Boolean(data.cycledDeck));
+    }
 
-    state.dive = {
-      sessionId: data.sessionId,
-      mode: data.mode,
-      packId: data.packId || '',
-      packTitle: packTitle || '',
-      diveKey: data.diveKey,
-      diveNumber: data.diveNumber,
-      modeLabel: modeLabels[data.mode] || 'DIVE',
-      prompts: data.prompts || [],
-      seenIds: (data.prompts || []).map((p) => p.id),
-      index: 0,
-      rounds: [],
-      totalPoints: 0,
-      totalDepth: 0,
-      krillionHits: 0,
-      persistent: Boolean(data.persistent),
-      posted: false,
-    };
-
-    updateDepthHud(false);
-    renderCurrentPrompt();
-  } catch (err) {
-    el('prompt-question').textContent = 'Could not launch dive.';
-    el('feedback-line').textContent = err instanceof Error ? err.message : 'Please try again.';
-  } finally {
-    state.isStarting = false;
+    loadRound();
+  } catch {
+    if (token !== state.diveToken) return;
+    el.feedbackLine.textContent = 'Connection dropped — tap menu to retry.';
   }
 }
 
-function renderCurrentPrompt() {
-  if (!state.dive) return;
-  const prompt = state.dive.prompts[state.dive.index];
+function loadRound() {
+  const prompt = state.prompts[state.roundIndex];
   if (!prompt) {
     finishDive();
     return;
   }
 
-  state.isRevealed = false;
+  state.phase = 'prompt';
   state.isJudging = false;
+  ocean.clearReveal();
+  ocean.snapToDepth(state.depth);
+  ocean.setPhase('prompt');
 
-  el('play-mode-label').textContent = state.dive.modeLabel;
-  el('play-round-label').textContent =
-    state.dive.mode === 'endless'
-      ? `Prompt ${state.dive.index + 1}`
-      : `Prompt ${state.dive.index + 1} / ${state.dive.prompts.length}`;
+  el.revealOverlay.classList.add('is-hidden');
+  el.revealCtaBar.classList.add('is-hidden');
+  el.promptStage.classList.remove('is-hidden-anim');
+  el.inputDock.classList.remove('is-hidden-anim');
 
-  el('prompt-category').textContent = prompt.category;
-  el('prompt-question').textContent = prompt.question;
-  el('prompt-hint').textContent = prompt.hint || '';
+  el.promptCategory.textContent = prompt.category || prompt.packId || '';
+  el.promptQuestion.textContent = prompt.question;
+  el.promptHint.textContent = '▼ rarer answers sink deeper ▼';
+  el.feedbackLine.textContent = '';
+  el.feedbackLine.classList.remove('is-info');
 
-  const input = el('answer-input');
-  input.value = '';
-  input.disabled = false;
-  input.classList.remove('is-checking');
-  el('btn-submit-answer').disabled = false;
-  el('btn-submit-answer').textContent = 'Dive';
-  el('feedback-line').textContent = '';
-  el('feedback-line').classList.remove('is-success');
+  el.answerInput.value = '';
+  el.answerInput.disabled = false;
+  el.btnSubmit.disabled = false;
+  el.btnSubmit.textContent = 'DIVE';
+  el.btnSkip.disabled = false;
 
-  el('answer-form').classList.remove('is-hidden');
-  el('prompt-footer-row').classList.remove('is-hidden');
-  el('btn-surface-endless').classList.toggle('is-hidden', state.dive.mode !== 'endless' || state.dive.rounds.length === 0);
-  el('reveal-panel').classList.add('is-hidden');
-
-  renderPips();
+  updateHud();
   sound.sonarPing();
-  startTimer(prompt.timerSeconds || 25);
-  window.setTimeout(() => input.focus(), 40);
-}
-
-function triggerShake() {
-  const card = el('prompt-card');
-  card.classList.remove('is-shaking');
-  void card.offsetWidth;
-  card.classList.add('is-shaking');
-}
-
-function showReveal(payload, prompt) {
-  if (state.isRevealed) return;
-  state.isRevealed = true;
-  state.revealedAt = Date.now();
-  stopTimer();
-
-  el('answer-form').classList.add('is-hidden');
-  el('prompt-footer-row').classList.add('is-hidden');
-
-  const panel = el('reveal-panel');
-  panel.setAttribute('data-tier', payload.timedOut ? 'miss' : payload.tier);
-  panel.classList.remove('is-hidden');
-
-  if (payload.timedOut) {
-    el('reveal-emoji').textContent = '💨';
-    el('reveal-tier').textContent = 'Miss — Surfaced';
-    el('reveal-answer').textContent = 'Time ran out before locking an answer.';
-    el('reveal-depth').textContent = '+0 m';
-    el('reveal-points').textContent = '+0 pts';
-    el('reveal-tagline').textContent = 'No depth gained on this prompt.';
-    el('reveal-meta-row').classList.add('is-hidden');
-  } else {
-    el('reveal-emoji').textContent = payload.emoji || '🌊';
-    el('reveal-tier').textContent = payload.tierLabel;
-    el('reveal-answer').textContent = payload.canonicalAnswer;
-    el('reveal-depth').textContent = `+${fmtMeters(payload.depthMeters)}`;
-    el('reveal-points').textContent = `+${payload.points} pts`;
-    el('reveal-tagline').textContent = payload.funNote || payload.tagline || '';
-
-    const sourceNames = {
-      curated: 'Verified Dive Bank',
-      community: 'Community Discovery',
-      ai: 'Deep Judge Verified',
-      open: 'Open Archive Verified',
-    };
-    el('reveal-crowd').textContent = `${payload.crowdPct}% pick rarity`;
-    el('reveal-source').textContent = sourceNames[payload.verifiedVia] || 'Verified';
-    el('reveal-meta-row').classList.remove('is-hidden');
-  }
-
-  const fk = payload.featuredKrillion || {};
-  el('callout-answer').textContent = fk.answer || '—';
-  el('callout-fact').textContent = fk.funFact || '';
-  el('krillion-callout').classList.toggle('is-hidden', !fk.answer);
-
-  const isLastStandard =
-    state.dive.mode !== 'endless' &&
-    state.dive.index >= state.dive.prompts.length - 1;
-  el('btn-next-round').textContent = isLastStandard
-    ? 'See Final Depth'
-    : 'Next Prompt';
-  el('btn-endless-finish').classList.toggle('is-hidden', state.dive.mode !== 'endless');
-
-  state.dive.rounds.push({
-    promptId: prompt.id,
-    question: prompt.question,
-    answer: payload.timedOut ? '—' : payload.canonicalAnswer,
-    tierId: payload.timedOut ? 'miss' : payload.tier,
-    tierLabel: payload.timedOut ? 'Miss' : payload.tierLabel,
-    emoji: payload.timedOut ? '⬜' : payload.emoji || TIER_EMOJI[payload.tier] || '🌊',
-    points: payload.points || 0,
-    depthMeters: payload.depthMeters || 0,
-    featuredKrillion: fk,
-  });
-
-  state.dive.totalPoints += payload.points || 0;
-  state.dive.totalDepth += payload.depthMeters || 0;
-  if (!payload.timedOut && payload.tier === 'krillion') {
-    state.dive.krillionHits += 1;
-  }
-
-  renderPips();
-  updateDepthHud(!payload.timedOut);
-
-  if (payload.timedOut) {
-    sound.timeout();
-  } else {
-    sound.reveal(payload.tier);
-    ocean.triggerDiveBurst(payload.points || 30);
-  }
-
-  window.setTimeout(() => {
-    if (state.activeView === 'play' && state.isRevealed) {
-      el('btn-next-round').focus();
+  startTimer(prompt.timerSeconds || 25, false);
+  setTimeout(() => {
+    if (state.phase === 'prompt' && !state.activeModal) {
+      el.answerInput.focus();
     }
-  }, 180);
+  }, 40);
 }
 
-async function submitAnswer(rawAnswer) {
-  if (!state.dive || state.isJudging || state.isRevealed) return;
-  const prompt = state.dive.prompts[state.dive.index];
-  if (!prompt) return;
+function shakeInput() {
+  el.answerInput.classList.remove('is-shake');
+  void el.answerInput.offsetWidth;
+  el.answerInput.classList.add('is-shake');
+}
 
-  const trimmed = rawAnswer.trim();
-  if (!trimmed) {
-    el('feedback-line').textContent = 'Type an answer before diving.';
-    triggerShake();
+function positionRevealOverlay() {
+  const y = ocean.getRevealAnchorY();
+  el.revealContent.style.top = `${Math.round(y)}px`;
+}
+
+function showFramelessReveal({ tierLabel, color, answerText, statsText, noteText, gemText }) {
+  el.revealTier.textContent = tierLabel;
+  el.revealTier.style.color = color;
+  el.revealAnswer.textContent = answerText;
+  el.revealStats.textContent = statsText;
+  el.revealStats.style.color = color;
+  el.revealNote.textContent = noteText || '';
+
+  if (gemText) {
+    el.revealGem.textContent = gemText;
+    el.revealGem.classList.remove('is-hidden');
+  } else {
+    el.revealGem.classList.add('is-hidden');
+  }
+
+  positionRevealOverlay();
+
+  const isLastRound =
+    state.mode === 'endless'
+      ? state.airTanks <= 0
+      : state.roundIndex + 1 >= state.prompts.length;
+  el.btnNextRound.textContent = isLastRound ? 'DIVE REPORT ▲' : 'DESCEND ▼';
+
+  el.revealOverlay.classList.remove('is-hidden');
+  el.revealCtaBar.classList.remove('is-hidden');
+  state.phase = 'reveal';
+  state.revealReadyAt = performance.now() + 450;
+}
+
+async function handleSubmitAnswer(e) {
+  e.preventDefault();
+  if (state.phase !== 'prompt' || state.isJudging) return;
+  const raw = el.answerInput.value.trim();
+  if (!raw) {
+    shakeInput();
+    el.feedbackLine.textContent = 'Type one answer first!';
     return;
   }
 
-  const activeSessionId = state.dive.sessionId;
+  const prompt = state.prompts[state.roundIndex];
+  if (!prompt) return;
+
+  const token = state.diveToken;
+  sound.unlock();
   state.isJudging = true;
-  el('answer-input').classList.add('is-checking');
-  el('btn-submit-answer').disabled = true;
-  el('btn-submit-answer').textContent = 'Checking…';
-  el('feedback-line').textContent = '';
+  stopTimer(); // Pause clock cleanly while judging
+  el.btnSubmit.disabled = true;
+  el.btnSubmit.textContent = '…';
+  el.btnSkip.disabled = true;
+  el.feedbackLine.classList.add('is-info');
+  el.feedbackLine.textContent = 'Checking answer…';
 
   try {
     const res = await fetch('/api/judge', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        sessionId: activeSessionId,
+        sessionId: state.sessionId,
         promptId: prompt.id,
-        answer: trimmed,
+        answer: raw,
+        timedOut: false,
       }),
     });
     const data = await res.json();
+    if (token !== state.diveToken) return;
 
-    // Ignore stale response if player exited or started a new dive
-    if (!state.dive || state.dive.sessionId !== activeSessionId || state.activeView !== 'play') {
+    if (!res.ok || !data.accepted) {
+      state.isJudging = false;
+      el.btnSubmit.disabled = false;
+      el.btnSubmit.textContent = 'DIVE';
+      el.btnSkip.disabled = false;
+      el.feedbackLine.classList.remove('is-info');
+      el.feedbackLine.textContent = data.reason || `Try another answer for this prompt.`;
+      shakeInput();
+      sound.reject();
+      startTimer(state.timerMs / 1000, true); // Resume frozen clock
+      el.answerInput.focus();
+      el.answerInput.select();
       return;
     }
 
-    if (data.accepted) {
-      showReveal(data, prompt);
-    } else {
-      sound.reject();
-      triggerShake();
-      el('feedback-line').textContent = data.reason || `Couldn't accept "${trimmed}" — try another!`;
-      el('answer-input').select();
-    }
-  } catch {
-    if (state.dive && state.dive.sessionId === activeSessionId) {
-      el('feedback-line').textContent = 'Connection hiccup — try submitting again.';
-    }
-  } finally {
+    // ACCEPTED -> run suspenseful multi-beat dive animation BEFORE updating score/pip!
+    const roundRecord = {
+      promptId: prompt.id,
+      question: prompt.question,
+      answer: data.canonicalAnswer,
+      accepted: true,
+      tierId: data.tier,
+      tierLabel: data.tierLabel,
+      color: data.color || TIER_COLORS[data.tier] || '#3fe0ff',
+      points: Number(data.points) || 0,
+      depthMeters: Number(data.depthMeters) || 0,
+      crowdPct: data.crowdPct,
+      totalPlays: Number(data.totalPlays) || 1,
+      funNote: data.funNote || data.tagline || '',
+      featuredKrillion: data.featuredKrillion,
+    };
+
+    state.rounds.push(roundRecord);
     state.isJudging = false;
-    el('answer-input').classList.remove('is-checking');
-    el('btn-submit-answer').disabled = false;
-    el('btn-submit-answer').textContent = 'Dive';
+    state.phase = 'diving';
+    const startDepth = state.depth;
+
+    el.promptStage.classList.add('is-hidden-anim');
+    el.inputDock.classList.add('is-hidden-anim');
+    el.answerInput.disabled = true;
+
+    await ocean.playDive({
+      answer: roundRecord.answer,
+      tierId: roundRecord.tierId,
+      tierColor: roundRecord.color,
+      sinkMeters: roundRecord.depthMeters,
+      startDepth,
+      onLock: () => {
+        sound.ballastLock();
+      },
+      onDepthTick: (liveDepth) => {
+        el.hudDepth.textContent = `${liveDepth.toLocaleString()}m`;
+        document.body.classList.toggle('at-surface', liveDepth < 90);
+      },
+      onCrossTier: (idx) => {
+        sound.tierCross(idx);
+      },
+      onLand: () => {
+        if (token !== state.diveToken) return;
+        state.depth += roundRecord.depthMeters;
+        state.points += roundRecord.points;
+        if (roundRecord.tierId === 'krillion') {
+          state.krillionHits += 1;
+          if (state.mode === 'endless' && state.airTanks < 3) {
+            state.airTanks += 1;
+          }
+        }
+        updateHud({ depth: state.depth, score: state.points });
+        sound.reveal(roundRecord.tierId);
+
+        const crowdPart =
+          roundRecord.totalPlays >= 5 && typeof roundRecord.crowdPct === 'number'
+            ? ` · ${roundRecord.crowdPct}% picked`
+            : '';
+        const gemText =
+          roundRecord.tierId === 'krillion' || !roundRecord.featuredKrillion?.answer
+            ? ''
+            : `1-in-a-Krillion gem: ${roundRecord.featuredKrillion.answer}`;
+
+        showFramelessReveal({
+          tierLabel: roundRecord.tierLabel.toUpperCase(),
+          color: roundRecord.color,
+          answerText: `"${roundRecord.answer}"`,
+          statsText: `+${roundRecord.points} PTS · sink ${roundRecord.depthMeters.toLocaleString()}m${crowdPart}`,
+          noteText: roundRecord.funNote,
+          gemText,
+        });
+      },
+    });
+  } catch {
+    if (token !== state.diveToken) return;
+    state.isJudging = false;
+    el.btnSubmit.disabled = false;
+    el.btnSubmit.textContent = 'DIVE';
+    el.btnSkip.disabled = false;
+    el.feedbackLine.classList.remove('is-info');
+    el.feedbackLine.textContent = 'Network hiccup — try submitting again.';
+    startTimer(state.timerMs / 1000, true);
   }
 }
 
-async function handleTimeout() {
-  if (!state.dive || state.isRevealed || state.isJudging) return;
-  const prompt = state.dive.prompts[state.dive.index];
+async function handlePassOrTimeout(isTimeout = false) {
+  if (state.phase !== 'prompt' || state.isJudging) return;
+  const prompt = state.prompts[state.roundIndex];
   if (!prompt) return;
 
-  const activeSessionId = state.dive.sessionId;
+  const token = state.diveToken;
   state.isJudging = true;
-  el('answer-input').disabled = true;
-  el('btn-submit-answer').disabled = true;
+  stopTimer();
+  sound.timeout();
+  ocean.playMissPuff();
 
+  el.promptStage.classList.add('is-hidden-anim');
+  el.inputDock.classList.add('is-hidden-anim');
+  el.answerInput.disabled = true;
+  el.btnSubmit.disabled = true;
+  el.btnSkip.disabled = true;
+
+  let featured = prompt.featuredKrillion || null;
   try {
     const res = await fetch('/api/judge', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        sessionId: activeSessionId,
+        sessionId: state.sessionId,
         promptId: prompt.id,
+        answer: '',
         timedOut: true,
       }),
     });
     const data = await res.json();
-    if (!state.dive || state.dive.sessionId !== activeSessionId || state.activeView !== 'play') {
-      return;
-    }
-    showReveal({ ...data, timedOut: true }, prompt);
+    if (token !== state.diveToken) return;
+    if (data.featuredKrillion) featured = data.featuredKrillion;
   } catch {
-    if (state.dive && state.dive.sessionId === activeSessionId && state.activeView === 'play') {
-      showReveal({ timedOut: true, points: 0, depthMeters: 0 }, prompt);
-    }
-  } finally {
-    state.isJudging = false;
+    // Still advance cleanly offline
   }
+
+  state.isJudging = false;
+  if (state.mode === 'endless') {
+    state.airTanks = Math.max(0, state.airTanks - 1);
+  }
+
+  state.rounds.push({
+    promptId: prompt.id,
+    question: prompt.question,
+    answer: '',
+    accepted: false,
+    tierId: 'miss',
+    tierLabel: isTimeout ? 'OUT OF AIR' : 'PASSED',
+    color: TIER_COLORS.miss,
+    points: 0,
+    depthMeters: 0,
+    funNote: featured?.funFact || '',
+    featuredKrillion: featured,
+  });
+
+  ocean.setPhase('reveal');
+  updateHud({ depth: state.depth, score: state.points });
+
+  const gem = featured?.answer ? `1-in-a-Krillion gem: ${featured.answer}` : '';
+  const extraTankNote =
+    state.mode === 'endless'
+      ? state.airTanks > 0
+        ? `Lost 1 O2 tank (${state.airTanks} remaining).`
+        : 'All O2 tanks depleted — surfacing.'
+      : isTimeout
+        ? 'The clock ran out — holding depth.'
+        : 'Prompt skipped — holding depth.';
+
+  showFramelessReveal({
+    tierLabel: isTimeout ? 'OUT OF TIME' : 'PASSED',
+    color: '#7fa6c2',
+    answerText: 'No descent',
+    statsText: '+0 PTS · 0m',
+    noteText: extraTankNote,
+    gemText: gem,
+  });
 }
 
-async function nextRound() {
-  if (!state.dive) return;
-  const activeSessionId = state.dive.sessionId;
-
-  if (state.dive.mode === 'endless') {
-    el('btn-next-round').disabled = true;
+async function advanceRound() {
+  if (state.phase !== 'reveal') return;
+  if (state.mode === 'endless') {
+    if (state.airTanks <= 0) {
+      finishDive();
+      return;
+    }
+    const token = state.diveToken;
+    el.btnNextRound.disabled = true;
     try {
+      const excludeIds = getSeenIds();
       const res = await fetch('/api/dive/next', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({
-          sessionId: activeSessionId,
-          seenPromptIds: state.dive.seenIds,
+          sessionId: state.sessionId,
+          seenPromptIds: state.seenInSession,
+          excludeIds,
         }),
       });
       const data = await res.json();
-      if (!state.dive || state.dive.sessionId !== activeSessionId || state.activeView !== 'play') {
+      if (token !== state.diveToken) return;
+      el.btnNextRound.disabled = false;
+      if (!res.ok || !data.prompt) {
+        finishDive();
         return;
       }
-      if (data.prompt) {
-        state.dive.prompts.push(data.prompt);
-        state.dive.seenIds.push(data.prompt.id);
-        state.dive.index += 1;
-        renderCurrentPrompt();
-      } else {
-        finishDive();
-      }
+      state.prompts.push(data.prompt);
+      state.seenInSession.push(data.prompt.id);
+      markSeenIds([data.prompt.id], Boolean(data.cycledDeck));
+      state.roundIndex += 1;
+      loadRound();
     } catch {
-      if (state.dive && state.dive.sessionId === activeSessionId) {
-        finishDive();
-      }
-    } finally {
-      el('btn-next-round').disabled = false;
+      el.btnNextRound.disabled = false;
+      finishDive();
     }
     return;
   }
 
-  state.dive.index += 1;
-  if (state.dive.index >= state.dive.prompts.length) {
+  state.roundIndex += 1;
+  if (state.roundIndex >= state.prompts.length) {
     finishDive();
   } else {
-    renderCurrentPrompt();
+    loadRound();
   }
-}
-
-// ======================== SUMMARY & SHARE ========================
-function recordHistoryEntry(dive) {
-  const entry = {
-    date: new Date().toISOString(),
-    dateStr: new Date().toISOString().slice(0, 10),
-    diveKey: dive.diveKey,
-    mode: dive.mode,
-    modeLabel: dive.modeLabel,
-    totalDepth: dive.totalDepth,
-    totalPoints: dive.totalPoints,
-    krillionHits: dive.krillionHits,
-    roundsCount: dive.rounds.length,
-  };
-  state.history.unshift(entry);
-  state.history = state.history.slice(0, 50);
-  saveJson(STORAGE_HISTORY, state.history);
 }
 
 function finishDive() {
   stopTimer();
-  if (!state.dive) return;
+  state.phase = 'idle';
+  ocean.clearReveal();
+  ocean.setPhase('report');
+  setView('report');
 
-  recordHistoryEntry(state.dive);
-  renderDailyStatus();
+  const zone = getZoneName(state.depth);
+  const modeLabel =
+    state.mode === 'daily'
+      ? `DAILY DIVE #${state.meta?.daily?.diveNumber || 1} COMPLETE`
+      : state.mode === 'endless'
+        ? 'ENDLESS DESCENT COMPLETE'
+        : state.mode === 'pack'
+          ? 'PACK DIVE COMPLETE'
+          : 'CLASSIC DIVE COMPLETE';
 
-  const zone = setZoneTheme(state.dive.totalDepth);
-  el('summary-mode-label').textContent = state.dive.modeLabel;
-  el('summary-depth').textContent = fmtMeters(state.dive.totalDepth);
-  el('summary-zone').textContent = zone.name;
-  el('summary-points').textContent = String(state.dive.totalPoints);
-  el('summary-count').textContent = String(state.dive.rounds.length);
-  el('summary-krillions').textContent = String(state.dive.krillionHits);
-  el('share-status').textContent = '';
+  el.reportKicker.textContent = modeLabel;
+  el.reportZone.textContent = zone;
+  el.reportDepth.textContent = `${state.depth.toLocaleString()}m`;
+  el.reportScore.textContent = String(state.points);
+  el.reportKrillions.textContent = String(state.krillionHits);
+  el.reportStatus.textContent = '';
 
-  el('submit-diver-name').value = state.profile.name || 'Deep Diver';
-  el('submit-score-status').textContent = '';
-  el('submit-score-status').classList.remove('is-success');
-  el('btn-post-score').disabled = false;
-  el('btn-post-score').textContent = 'Post Depth';
+  const canPost = Boolean(state.sessionId && state.rounds.length > 0 && !state.postedSessionIds.has(state.sessionId));
+  el.btnPostStandings.disabled = !canPost;
+  el.btnPostStandings.textContent = state.postedSessionIds.has(state.sessionId)
+    ? 'POSTED ✓'
+    : 'POST TO STANDINGS';
 
-  const list = el('summary-rounds-list');
-  list.innerHTML = '';
-  for (const r of state.dive.rounds) {
+  clearNode(el.reportBreakdown);
+  for (const r of state.rounds) {
     const row = document.createElement('div');
-    row.className = 'round-item';
+    row.className = 'bd-row';
 
-    const emo = document.createElement('div');
-    emo.className = 'round-item-emoji';
-    emo.textContent = r.emoji || TIER_EMOJI[r.tierId] || '⬜';
+    const dot = document.createElement('span');
+    dot.className = 'bd-dot';
+    dot.style.background = r.color || TIER_COLORS[r.tierId] || TIER_COLORS.miss;
 
-    const mid = document.createElement('div');
-    const qEl = document.createElement('div');
-    qEl.className = 'round-item-q';
-    qEl.textContent = r.question;
-    const aEl = document.createElement('div');
-    aEl.className = 'round-item-a';
-    aEl.textContent = `${r.answer} · ${r.tierLabel}`;
-    mid.append(qEl, aEl);
-    if (r.featuredKrillion?.answer) {
-      const kEl = document.createElement('div');
-      kEl.className = 'round-item-k';
-      kEl.textContent = `Krillion pick: ${r.featuredKrillion.answer}`;
-      mid.appendChild(kEl);
-    }
+    const main = document.createElement('div');
+    main.className = 'bd-main';
+    const q = document.createElement('span');
+    q.className = 'bd-q';
+    q.textContent = r.question || '';
+    const a = document.createElement('span');
+    a.className = 'bd-a';
+    a.textContent = r.accepted ? `"${r.answer}" · ${r.tierLabel}` : r.tierLabel;
+    main.append(q, a);
 
-    const pts = document.createElement('div');
-    pts.className = 'round-item-pts';
-    const depthStrong = document.createElement('strong');
-    depthStrong.textContent = `+${fmtMeters(r.depthMeters)}`;
-    const ptsSpan = document.createElement('span');
-    ptsSpan.textContent = `+${r.points} pts`;
-    pts.append(depthStrong, ptsSpan);
+    const meta = document.createElement('span');
+    meta.className = 'bd-meta';
+    meta.style.color = r.color || TIER_COLORS.miss;
+    meta.textContent = r.accepted ? `+${r.points} · ${r.depthMeters}m` : '0m';
 
-    row.append(emo, mid, pts);
-    list.appendChild(row);
+    row.append(dot, main, meta);
+    el.reportBreakdown.appendChild(row);
   }
 
-  showView('summary');
-  ocean.triggerDiveBurst(Math.min(90, state.dive.totalPoints));
+  recordDiveHistory({
+    mode: state.mode,
+    packId: state.packId,
+    dateStr: state.meta?.daily?.dateStr || '',
+    diveNumber: state.meta?.daily?.diveNumber || 0,
+    depth: state.depth,
+    points: state.points,
+    krillionHits: state.krillionHits,
+    roundsCount: state.rounds.length,
+    at: new Date().toISOString(),
+  });
 }
 
-function buildShareText() {
-  if (!state.dive) return '';
-  const emojis = state.dive.rounds
-    .map((r) => TIER_EMOJI[r.tierId] || '⬜')
-    .join('');
+// ---------- Share & Standings ----------
+function buildShareText(discord = false) {
+  const squares = state.rounds.map((r) => TIER_EMOJI[r.tierId] || '⬛').join('');
   const header =
-    state.dive.mode === 'daily'
-      ? `KRILLION Daily #${state.dive.diveNumber || ''}`.trim()
-      : `KRILLION ${state.dive.modeLabel}`;
-  const zone = getZone(state.dive.totalDepth);
-  return `${header}\n${fmtMeters(state.dive.totalDepth)} · ${zone.name} (${state.dive.totalPoints} pts)\n${emojis}`;
+    state.mode === 'daily'
+      ? `KRILLION Daily Dive #${state.meta?.daily?.diveNumber || 1}`
+      : `KRILLION ${state.mode.toUpperCase()} Dive`;
+  if (!discord) {
+    return `${header}\n${squares}\nDepth: ${state.depth.toLocaleString()}m · Score: ${state.points} pts\n${location.origin}`;
+  }
+  const lines = state.rounds.map((r) =>
+    r.accepted
+      ? `${TIER_EMOJI[r.tierId]} ||${r.answer}|| (+${r.points} · ${r.depthMeters}m)`
+      : `⬛ ||passed||`
+  );
+  return `${header} — ${state.depth.toLocaleString()}m (${state.points} pts)\n${lines.join('\n')}`;
 }
 
-async function copyShareGrid() {
-  const text = buildShareText();
+async function copyShare(discord) {
+  const text = buildShareText(discord);
   try {
     await navigator.clipboard.writeText(text);
-    el('share-status').textContent = 'Copied dive summary grid to clipboard!';
+    el.reportStatus.textContent = discord ? 'Copied Discord spoilers!' : 'Copied dive result!';
   } catch {
-    el('share-status').textContent = text;
+    el.reportStatus.textContent = 'Copy blocked by browser permissions.';
   }
 }
 
-async function postScoreToLeaderboard(evt) {
-  evt.preventDefault();
-  if (!state.dive || state.dive.posted) return;
-
-  const name = el('submit-diver-name').value.trim() || state.profile.name || 'Deep Diver';
-  state.profile.name = name.slice(0, 24);
-  saveJson(STORAGE_PROFILE, state.profile);
-  renderProfileHeader();
-
-  el('btn-post-score').disabled = true;
-  el('btn-post-score').textContent = 'Posting…';
-  el('submit-score-status').textContent = '';
-
+async function postToStandings() {
+  if (!state.sessionId || state.postedSessionIds.has(state.sessionId)) return;
+  el.btnPostStandings.disabled = true;
+  el.reportStatus.textContent = 'Posting to standings…';
   try {
     const res = await fetch('/api/leaderboard', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({
-        sessionId: state.dive.sessionId,
+        sessionId: state.sessionId,
         diverName: state.profile.name,
         diverBadge: state.profile.badge,
       }),
     });
     const data = await res.json();
-    if (data.saved) {
-      state.dive.posted = true;
-      el('btn-post-score').textContent = `Posted (#${data.rank})`;
-      el('submit-score-status').classList.add('is-success');
-      el('submit-score-status').textContent = `You're ranked #${data.rank} on this leaderboard!`;
+    if (res.ok && data.saved) {
+      state.postedSessionIds.add(state.sessionId);
+      el.btnPostStandings.textContent = 'POSTED ✓';
+      el.reportStatus.textContent = `Logged at rank #${data.rank}!`;
     } else {
-      el('btn-post-score').disabled = false;
-      el('btn-post-score').textContent = 'Post Depth';
-      el('submit-score-status').textContent = data.message || data.error || 'Could not post score yet.';
+      el.btnPostStandings.disabled = false;
+      el.reportStatus.textContent = data.error || data.message || 'Could not post score.';
     }
   } catch {
-    el('btn-post-score').disabled = false;
-    el('btn-post-score').textContent = 'Post Depth';
-    el('submit-score-status').textContent = 'Network error — please try again.';
+    el.btnPostStandings.disabled = false;
+    el.reportStatus.textContent = 'Network error posting score.';
   }
 }
 
-// ======================== LEADERBOARD & LOG ========================
-async function loadLeaderboard(scope = 'daily') {
-  state.lbScope = scope;
-  const tabs = [
-    { id: 'tab-lb-daily', scope: 'daily' },
-    { id: 'tab-lb-all', scope: 'all_time' },
-    { id: 'tab-lb-endless', scope: 'endless' },
-  ];
-  for (const t of tabs) {
-    const active = t.scope === scope;
-    el(t.id).classList.toggle('is-active', active);
-    el(t.id).setAttribute('aria-selected', String(active));
-  }
+// ---------- Modals Rendering ----------
+function renderPacksModal() {
+  const packs = state.meta?.packs || [];
+  const totalPool = state.meta?.totalPromptsCount || 144;
+  const genCount = state.meta?.generatedCount || 0;
+  el.packsPoolSummary.textContent = genCount > 0
+    ? `${totalPool} prompts (${genCount} freshly minted)`
+    : `${totalPool} prompts across ${packs.length || 7} packs`;
 
-  const tbody = el('lb-tbody');
-  const msg = el('leaderboard-message');
-  const table = el('lb-table');
-  tbody.innerHTML = '';
-  msg.classList.add('is-hidden');
-  table.classList.remove('is-hidden');
+  clearNode(el.packsGrid);
+  for (const pack of packs) {
+    const card = document.createElement('div');
+    card.className = 'pack-card';
+    card.style.setProperty('--accent', pack.accent || '#45d9f5');
+
+    const title = document.createElement('h4');
+    title.className = 'pack-title';
+    title.textContent = pack.title.toUpperCase();
+
+    const sub = document.createElement('p');
+    sub.className = 'pack-sub';
+    sub.textContent = pack.subtitle;
+
+    const foot = document.createElement('div');
+    foot.className = 'pack-foot';
+
+    const count = document.createElement('span');
+    count.className = 'pack-count';
+    count.textContent = `${pack.promptCount} prompts`;
+
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = 'mini-btn cyan-outline';
+    btn.textContent = 'DIVE';
+    btn.addEventListener('click', () => startDive('pack', pack.id));
+
+    foot.append(count, btn);
+    card.append(title, sub, foot);
+    el.packsGrid.appendChild(card);
+  }
+}
+
+async function mintFreshPrompt() {
+  el.btnMintPrompt.disabled = true;
+  el.btnMintPrompt.textContent = 'MINTING…';
+  el.mintStatus.textContent = 'Dreaming up a new prompt…';
+  try {
+    const res = await fetch('/api/prompts/mint', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ count: 1 }),
+    });
+    const data = await res.json();
+    if (res.ok && data.ok && data.minted?.[0]) {
+      const m = data.minted[0];
+      el.mintStatus.textContent = `Added: "${m.question}" (${m.category})`;
+      await fetchMeta();
+    } else {
+      el.mintStatus.textContent = data.error || 'Could not mint right now — try again shortly.';
+    }
+  } catch {
+    el.mintStatus.textContent = 'Connection error while minting.';
+  } finally {
+    el.btnMintPrompt.disabled = false;
+    el.btnMintPrompt.textContent = '+ MINT FRESH PROMPT';
+  }
+}
+
+async function loadLeaderboard(scope) {
+  state.lbScope = scope;
+  document.querySelectorAll('[data-lb-scope]').forEach((btn) => {
+    btn.classList.toggle('is-active', btn.dataset.lbScope === scope);
+  });
+  clearNode(el.lbBody);
+  const loading = document.createElement('p');
+  loading.className = 'modal-copy';
+  loading.textContent = 'Loading standings…';
+  el.lbBody.appendChild(loading);
 
   try {
     const res = await fetch(`/api/leaderboard?scope=${encodeURIComponent(scope)}`);
     const data = await res.json();
-
-    if (!data.dbBound) {
-      table.classList.add('is-hidden');
-      msg.classList.remove('is-hidden');
-      msg.textContent =
-        data.message || 'Global rankings will activate once the database is connected.';
+    clearNode(el.lbBody);
+    const entries = Array.isArray(data.entries) ? data.entries : [];
+    if (entries.length === 0) {
+      const empty = document.createElement('p');
+      empty.className = 'modal-copy';
+      empty.textContent = 'No dives posted here yet — finish a dive and claim #1.';
+      el.lbBody.appendChild(empty);
       return;
     }
 
-    if (!data.entries || data.entries.length === 0) {
-      table.classList.add('is-hidden');
-      msg.classList.remove('is-hidden');
-      if (scope === 'daily') {
-        msg.textContent = 'No dives posted yet today. Finish today’s Daily Dive to claim #1!';
-      } else if (scope === 'endless') {
-        msg.textContent = 'No Endless dives posted yet. Surface from an Endless Descent to claim #1!';
-      } else {
-        msg.textContent = 'No 7-prompt dives posted yet. Be the first diver on the chart!';
-      }
-      return;
-    }
+    const table = document.createElement('table');
+    table.className = 'lb-table';
+    const thead = document.createElement('thead');
+    const hr = document.createElement('tr');
+    ['#', 'DIVER', 'DEPTH', 'PTS'].forEach((txt, idx) => {
+      const th = document.createElement('th');
+      th.textContent = txt;
+      if (idx >= 2) th.className = 'num';
+      hr.appendChild(th);
+    });
+    thead.appendChild(hr);
+    const tbody = document.createElement('tbody');
 
-    for (const row of data.entries) {
+    for (const row of entries) {
       const tr = document.createElement('tr');
-      const rankTd = document.createElement('td');
-      rankTd.className = 'num';
-      rankTd.textContent = row.rank === 1 ? '🥇' : row.rank === 2 ? '🥈' : row.rank === 3 ? '🥉' : `#${row.rank}`;
+      const badge = BADGES.find((b) => b.id === row.diverBadge)?.emoji || '🦐';
 
-      const diverTd = document.createElement('td');
-      const diverWrap = document.createElement('span');
-      diverWrap.className = 'lb-diver';
-      diverWrap.textContent = `${BADGE_EMOJI[row.diverBadge] || '🦐'} ${row.diverName}`;
-      diverTd.appendChild(diverWrap);
+      const cRank = document.createElement('td');
+      cRank.textContent = String(row.rank);
+      const cName = document.createElement('td');
+      cName.textContent = `${badge} ${row.diverName}`;
+      const cDepth = document.createElement('td');
+      cDepth.className = 'num cyan';
+      cDepth.textContent = `${Number(row.totalDepth).toLocaleString()}m`;
+      const cPts = document.createElement('td');
+      cPts.className = 'num coral';
+      cPts.textContent = String(row.totalPoints);
 
-      const modeTd = document.createElement('td');
-      modeTd.textContent = row.mode === 'daily' ? 'Daily' : row.mode === 'endless' ? 'Endless' : row.mode === 'pack' ? 'Pack' : 'Classic';
-
-      const depthTd = document.createElement('td');
-      depthTd.className = 'num';
-      depthTd.textContent = fmtMeters(row.totalDepth);
-
-      const ptsTd = document.createElement('td');
-      ptsTd.className = 'num';
-      ptsTd.textContent = String(row.totalPoints);
-
-      const krillTd = document.createElement('td');
-      krillTd.className = 'num';
-      krillTd.textContent = String(row.krillionHits);
-
-      tr.append(rankTd, diverTd, modeTd, depthTd, ptsTd, krillTd);
+      tr.append(cRank, cName, cDepth, cPts);
       tbody.appendChild(tr);
     }
+
+    table.append(thead, tbody);
+    el.lbBody.appendChild(table);
   } catch {
-    table.classList.add('is-hidden');
-    msg.classList.remove('is-hidden');
-    msg.textContent = 'Could not load the leaderboard right now.';
+    clearNode(el.lbBody);
+    const err = document.createElement('p');
+    err.className = 'modal-copy';
+    err.textContent = 'Could not load standings right now.';
+    el.lbBody.appendChild(err);
   }
 }
 
-function computeDailyStreak(history) {
-  const dailyDates = [...new Set(history.filter((h) => h.mode === 'daily').map((h) => h.dateStr))].sort().reverse();
-  if (dailyDates.length === 0) return 0;
-  let streak = 0;
-  const cursor = new Date();
-  const today = cursor.toISOString().slice(0, 10);
-  const yesterday = new Date(Date.now() - 86400000).toISOString().slice(0, 10);
-  if (dailyDates[0] !== today && dailyDates[0] !== yesterday) return 0;
-  let checkMs = Date.parse(`${dailyDates[0]}T00:00:00Z`);
-  for (const ds of dailyDates) {
-    const cur = new Date(checkMs).toISOString().slice(0, 10);
-    if (ds === cur) {
-      streak += 1;
-      checkMs -= 86400000;
-    } else {
-      break;
-    }
+function renderLogModal() {
+  const hist = getHistory();
+  const seen = getSeenIds();
+  const totalPool = state.meta?.totalPromptsCount || 144;
+
+  clearNode(el.logStats);
+  const stats = [
+    ['STREAK', String(hist.streak || 0), 'coral'],
+    ['BEST', `${(hist.bestDepth || 0).toLocaleString()}m`, 'cyan'],
+    ['DIVES', String(hist.dives.length), ''],
+    ['KRILLIONS', String(hist.totalKrillions || 0), 'gold'],
+  ];
+  for (const [label, val, cls] of stats) {
+    const box = document.createElement('div');
+    box.className = 'r-stat';
+    const l = document.createElement('span');
+    l.className = 'r-label';
+    l.textContent = label;
+    const v = document.createElement('strong');
+    if (cls) v.className = cls;
+    v.textContent = val;
+    box.append(l, v);
+    el.logStats.appendChild(box);
   }
-  return streak;
-}
 
-function renderDiveLog() {
-  const best = state.history.reduce((m, h) => Math.max(m, h.totalDepth || 0), 0);
-  const totalKrill = state.history.reduce((s, h) => s + (h.krillionHits || 0), 0);
-  el('log-best-depth').textContent = fmtMeters(best);
-  el('log-total-dives').textContent = String(state.history.length);
-  el('log-streak').textContent = String(computeDailyStreak(state.history));
-  el('log-total-krillions').textContent = String(totalKrill);
+  el.logSeenText.textContent = `Unseen deck progress: ${Math.min(seen.length, totalPool)} / ${totalPool} played`;
 
-  const list = el('log-history-list');
-  list.innerHTML = '';
-  if (state.history.length === 0) {
+  clearNode(el.logHistory);
+  if (hist.dives.length === 0) {
     const empty = document.createElement('p');
-    empty.className = 'empty-state';
-    empty.textContent = 'Your completed dives will appear here. Start a dive to log your first depth.';
-    list.appendChild(empty);
+    empty.className = 'modal-copy';
+    empty.textContent = 'No completed dives recorded on this browser yet.';
+    el.logHistory.appendChild(empty);
     return;
   }
-
-  for (const item of state.history.slice(0, 20)) {
-    const row = document.createElement('div');
-    row.className = 'history-item';
-
-    const left = document.createElement('div');
-    const title = document.createElement('strong');
-    title.textContent = item.modeLabel || item.mode;
-    const meta = document.createElement('div');
-    meta.className = 'history-meta';
-    meta.textContent = `${item.dateStr} · ${item.roundsCount} prompts · ${item.krillionHits} 🦐`;
-    left.append(title, meta);
-
-    const right = document.createElement('div');
-    right.className = 'history-score';
-    right.textContent = fmtMeters(item.totalDepth);
-
-    row.append(left, right);
-    list.appendChild(row);
+  for (const d of hist.dives.slice(0, 15)) {
+    const item = document.createElement('div');
+    item.className = 'log-item';
+    const left = document.createElement('span');
+    left.textContent = `${d.mode.toUpperCase()} · ${d.roundsCount || 7} rounds`;
+    const right = document.createElement('span');
+    right.className = 'cyan';
+    right.textContent = `${Number(d.depth).toLocaleString()}m · ${d.points} pts`;
+    item.append(left, right);
+    el.logHistory.appendChild(item);
   }
 }
 
-// ======================== EVENT WIRING ========================
-function init() {
-  renderProfileHeader();
-  fetchMeta();
-
-  el('btn-home').addEventListener('click', () => showView('home'));
-  document.querySelectorAll('.nav-tab').forEach((btn) => {
-    btn.addEventListener('click', () => showView(btn.dataset.view));
-  });
-
-  el('btn-start-daily').addEventListener('click', () => startDive('daily'));
-  el('btn-start-classic').addEventListener('click', () => startDive('classic'));
-  el('btn-card-classic').addEventListener('click', () => startDive('classic'));
-  el('btn-start-endless').addEventListener('click', () => startDive('endless'));
-  el('btn-card-packs').addEventListener('click', () => showView('packs'));
-
-  el('btn-quit-dive').addEventListener('click', () => showView('home'));
-  el('btn-skip-prompt').addEventListener('click', () => {
-    stopTimer();
-    handleTimeout();
-  });
-  el('btn-surface-endless').addEventListener('click', finishDive);
-  el('btn-endless-finish').addEventListener('click', finishDive);
-  el('btn-next-round').addEventListener('click', nextRound);
-
-  el('answer-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    submitAnswer(el('answer-input').value);
-  });
-
-  window.addEventListener('keydown', (e) => {
-    if (e.key === 'Escape' && isProfileModalOpen()) {
-      closeProfileModal();
-      return;
-    }
-    if (
-      state.activeView === 'play' &&
-      state.isRevealed &&
-      !isProfileModalOpen() &&
-      e.key === 'Enter' &&
-      Date.now() - state.revealedAt >= 220 &&
-      document.activeElement?.tagName !== 'BUTTON'
-    ) {
-      e.preventDefault();
-      nextRound();
-    }
-  });
-
-  el('btn-copy-share').addEventListener('click', copyShareGrid);
-  el('btn-play-again').addEventListener('click', () => {
-    if (state.dive) {
-      startDive(state.dive.mode, state.dive.packId, state.dive.packTitle);
-    } else {
-      startDive('classic');
-    }
-  });
-  el('btn-summary-board').addEventListener('click', () => {
-    if (state.dive?.mode === 'daily') {
-      state.lbScope = 'daily';
-    } else if (state.dive?.mode === 'endless') {
-      state.lbScope = 'endless';
-    } else {
-      state.lbScope = 'all_time';
-    }
-    showView('leaderboard');
-  });
-  el('leaderboard-submit-form').addEventListener('submit', postScoreToLeaderboard);
-
-  el('tab-lb-daily').addEventListener('click', () => loadLeaderboard('daily'));
-  el('tab-lb-all').addEventListener('click', () => loadLeaderboard('all_time'));
-  el('tab-lb-endless').addEventListener('click', () => loadLeaderboard('endless'));
-
-  el('btn-sound').addEventListener('click', () => {
-    const next = !sound.isEnabled();
-    sound.setEnabled(next);
-    el('btn-sound').setAttribute('aria-pressed', String(next));
-    el('icon-sound-on').classList.toggle('is-hidden', !next);
-    el('icon-sound-off').classList.toggle('is-hidden', next);
-  });
-
-  el('btn-profile-open').addEventListener('click', openProfileModal);
-  el('btn-profile-close').addEventListener('click', closeProfileModal);
-  el('profile-modal').addEventListener('click', (e) => {
-    if (e.target === el('profile-modal')) closeProfileModal();
-  });
-
-  document.querySelectorAll('.badge-opt').forEach((btn) => {
+function renderProfileModal() {
+  el.profileNameInput.value = state.profile.name;
+  clearNode(el.badgeGrid);
+  for (const b of BADGES) {
+    const btn = document.createElement('button');
+    btn.type = 'button';
+    btn.className = `badge-btn${state.profile.badge === b.id ? ' is-selected' : ''}`;
+    btn.dataset.badgeId = b.id;
+    const em = document.createElement('span');
+    em.textContent = b.emoji;
+    const lbl = document.createElement('span');
+    lbl.textContent = b.label;
+    btn.append(em, lbl);
     btn.addEventListener('click', () => {
-      document.querySelectorAll('.badge-opt').forEach((b) => b.classList.remove('is-selected'));
-      btn.classList.add('is-selected');
+      state.profile.badge = b.id;
+      renderProfileModal();
     });
-  });
-
-  el('profile-form').addEventListener('submit', (e) => {
-    e.preventDefault();
-    const selectedBadge = document.querySelector('.badge-opt.is-selected')?.dataset.badge || 'krill';
-    const nextName = el('profile-name-input').value.trim().slice(0, 24) || 'Deep Diver';
-    state.profile = { name: nextName, badge: selectedBadge };
-    saveJson(STORAGE_PROFILE, state.profile);
-    renderProfileHeader();
-    closeProfileModal();
-  });
+    el.badgeGrid.appendChild(btn);
+  }
 }
 
-init();
+function toggleSound() {
+  const next = !sound.isEnabled();
+  sound.setEnabled(next);
+  localStorage.setItem(STORAGE_KEYS.sound, next ? '1' : '0');
+  el.btnSound.setAttribute('aria-pressed', String(next));
+  el.iconSoundOn.classList.toggle('is-hidden', !next);
+  el.iconSoundOff.classList.toggle('is-hidden', next);
+}
+
+// ---------- Wire Events ----------
+el.btnMenuOpen.addEventListener('click', () => openModal('menu'));
+el.btnSound.addEventListener('click', toggleSound);
+el.btnTopStandings.addEventListener('click', () => openModal('standings'));
+el.btnProfileOpen.addEventListener('click', () => openModal('profile'));
+
+el.btnHowToPlay.addEventListener('click', () => openModal('howto'));
+el.btnStartDaily.addEventListener('click', () => startDive('daily'));
+el.btnStartClassic.addEventListener('click', () => startDive('classic'));
+el.btnOpenPacks.addEventListener('click', () => openModal('packs'));
+el.btnStartEndless.addEventListener('click', () => startDive('endless'));
+el.btnOpenStandings.addEventListener('click', () => openModal('standings'));
+
+el.answerForm.addEventListener('submit', handleSubmitAnswer);
+el.btnSkip.addEventListener('click', () => handlePassOrTimeout(false));
+el.btnSurfaceEndless.addEventListener('click', finishDive);
+el.btnNextRound.addEventListener('click', advanceRound);
+
+el.btnCopyResult.addEventListener('click', () => copyShare(false));
+el.btnCopyDiscord.addEventListener('click', () => copyShare(true));
+el.btnPostStandings.addEventListener('click', postToStandings);
+el.btnDiveAgain.addEventListener('click', () => startDive(state.mode === 'daily' ? 'classic' : state.mode, state.packId));
+el.btnReportHome.addEventListener('click', () => setView('title'));
+
+$('menu-daily').addEventListener('click', () => startDive('daily'));
+$('menu-classic').addEventListener('click', () => startDive('classic'));
+$('menu-packs').addEventListener('click', () => openModal('packs'));
+$('menu-endless').addEventListener('click', () => startDive('endless'));
+$('menu-standings').addEventListener('click', () => openModal('standings'));
+$('menu-log').addEventListener('click', () => openModal('log'));
+$('menu-profile').addEventListener('click', () => openModal('profile'));
+$('menu-howto').addEventListener('click', () => openModal('howto'));
+$('menu-title').addEventListener('click', () => {
+  state.diveToken += 1;
+  closeModal(false);
+  setView('title');
+});
+
+el.btnMintPrompt.addEventListener('click', mintFreshPrompt);
+el.btnResetSeen.addEventListener('click', () => {
+  writeJson(STORAGE_KEYS.seen, []);
+  renderLogModal();
+});
+
+document.querySelectorAll('[data-lb-scope]').forEach((btn) => {
+  btn.addEventListener('click', () => loadLeaderboard(btn.dataset.lbScope));
+});
+
+document.querySelectorAll('[data-close-modal]').forEach((btn) => {
+  btn.addEventListener('click', closeModal);
+});
+
+el.modalBackdrop.addEventListener('click', (e) => {
+  if (e.target === el.modalBackdrop) closeModal();
+});
+
+el.profileForm.addEventListener('submit', (e) => {
+  e.preventDefault();
+  const cleanName = el.profileNameInput.value.trim().slice(0, 24) || 'Deep Diver';
+  state.profile.name = cleanName;
+  writeJson(STORAGE_KEYS.profile, state.profile);
+  const badgeObj = BADGES.find((b) => b.id === state.profile.badge) || BADGES[0];
+  el.headerBadgeEmoji.textContent = badgeObj.emoji;
+  closeModal();
+});
+
+document.addEventListener('keydown', (e) => {
+  if (e.key === 'Escape' && state.activeModal) {
+    closeModal();
+    return;
+  }
+  if (
+    e.key === 'Enter' &&
+    !state.activeModal &&
+    state.view === 'play' &&
+    state.phase === 'reveal' &&
+    performance.now() >= state.revealReadyAt
+  ) {
+    e.preventDefault();
+    advanceRound();
+  }
+});
+
+window.addEventListener('resize', () => {
+  if (state.view === 'play' && state.phase === 'reveal') {
+    positionRevealOverlay();
+  }
+});
+
+// ---------- Boot ----------
+const savedSound = localStorage.getItem(STORAGE_KEYS.sound);
+if (savedSound === '0') {
+  sound.setEnabled(false);
+  el.btnSound.setAttribute('aria-pressed', 'false');
+  el.iconSoundOn.classList.add('is-hidden');
+  el.iconSoundOff.classList.remove('is-hidden');
+}
+loadProfile();
+ocean.setPhase('title');
+refreshTitleMeta();
+fetchMeta();

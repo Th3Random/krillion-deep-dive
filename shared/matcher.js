@@ -17,8 +17,9 @@ export const TIERS = {
     points: 10,
     depth: 100,
     emoji: '🟦',
+    color: '#7fa6c2',
     priorRate: 0.34,
-    tagline: 'Surface dweller — almost everyone swims here.',
+    tagline: 'Surface dweller — everyone swims here.',
   },
   too_clever: {
     id: 'too_clever',
@@ -26,8 +27,9 @@ export const TIERS = {
     points: 15,
     depth: 150,
     emoji: '🟨',
+    color: '#f0a843',
     priorRate: 0.22,
-    tagline: 'Classic sneaky pick — everyone else had the exact same idea.',
+    tagline: 'Sneaky — too many people thought of that.',
   },
   schooler: {
     id: 'schooler',
@@ -35,8 +37,9 @@ export const TIERS = {
     points: 30,
     depth: 300,
     emoji: '🟩',
+    color: '#3fe0ff',
     priorRate: 0.14,
-    tagline: 'Solid dive — right off the crowded shelf.',
+    tagline: 'Solid — swims with the school.',
   },
   rare: {
     id: 'rare',
@@ -44,8 +47,9 @@ export const TIERS = {
     points: 60,
     depth: 600,
     emoji: '🟧',
+    color: '#4bf5a8',
     priorRate: 0.06,
-    tagline: 'Sharp cut — drifting below the sunlight.',
+    tagline: 'Sharp dive — far off the crowded shelf.',
   },
   deep_cut: {
     id: 'deep_cut',
@@ -53,8 +57,9 @@ export const TIERS = {
     points: 85,
     depth: 850,
     emoji: '🟥',
+    color: '#ff5c7c',
     priorRate: 0.025,
-    tagline: 'Serious trench knowledge — barely anyone thinks of that.',
+    tagline: 'Deep cut — barely anyone thinks of that.',
   },
   krillion: {
     id: 'krillion',
@@ -62,8 +67,9 @@ export const TIERS = {
     points: 100,
     depth: 1000,
     emoji: '🦐',
+    color: '#ffe066',
     priorRate: 0.006,
-    tagline: 'Uncharted waters — pure, unforgettable genius.',
+    tagline: 'Uncharted waters — pure, unforgettable pull.',
   },
 };
 
@@ -201,6 +207,33 @@ export function checkConstraints(rawInput, constraints = {}) {
       };
     }
   }
+  if (constraints?.singleWord && stripped.includes(' ')) {
+    return { ok: false, reason: 'Use a single word for this prompt.' };
+  }
+  if (constraints?.minLetters && lettersOnly.length < constraints.minLetters) {
+    return {
+      ok: false,
+      reason: `Needs at least ${constraints.minLetters} letters.`,
+    };
+  }
+  if (constraints?.maxLetters && lettersOnly.length > constraints.maxLetters) {
+    return {
+      ok: false,
+      reason: `Must be ${constraints.maxLetters} letters or fewer.`,
+    };
+  }
+  if (constraints?.noRepeatedLetters) {
+    const seen = new Set();
+    for (const ch of lettersOnly) {
+      if (seen.has(ch)) {
+        return {
+          ok: false,
+          reason: `"${trimmed}" repeats the letter "${ch.toUpperCase()}".`,
+        };
+      }
+      seen.add(ch);
+    }
+  }
 
   return { ok: true, norm, stripped };
 }
@@ -238,7 +271,13 @@ export function levenshtein(a, b) {
 function hasStrictLexicalRule(constraints) {
   return Boolean(
     constraints &&
-      (constraints.startsWith || constraints.endsWith || constraints.palindrome)
+      (constraints.startsWith ||
+        constraints.endsWith ||
+        constraints.palindrome ||
+        constraints.noRepeatedLetters ||
+        constraints.singleWord ||
+        constraints.minLetters ||
+        constraints.maxLetters)
   );
 }
 
@@ -384,6 +423,7 @@ export function computeBlendedTier(baseTierId, pickCount = 1, totalPlays = 1) {
     points: tier.points,
     depthMeters: tier.depth,
     emoji: tier.emoji,
+    color: tier.color,
     tagline: tier.tagline,
     crowdPct,
     pickCount: safePicks,

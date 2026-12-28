@@ -23,6 +23,20 @@ const SCHEMA_STATEMENTS = [
     created_at TEXT NOT NULL DEFAULT (datetime('now')),
     PRIMARY KEY (prompt_id, answer_key)
   )`,
+  `CREATE TABLE IF NOT EXISTS generated_prompts (
+    id TEXT PRIMARY KEY,
+    pack_id TEXT NOT NULL,
+    category TEXT NOT NULL,
+    question TEXT NOT NULL,
+    question_norm TEXT NOT NULL UNIQUE,
+    hint TEXT NOT NULL DEFAULT '',
+    featured_krillion_json TEXT NOT NULL,
+    answers_json TEXT NOT NULL,
+    constraints_json TEXT NOT NULL DEFAULT '{}',
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_generated_prompts_pack
+    ON generated_prompts (pack_id, created_at DESC)`,
   `CREATE TABLE IF NOT EXISTS dive_sessions (
     id TEXT PRIMARY KEY,
     mode TEXT NOT NULL,
@@ -346,3 +360,100 @@ export async function getLeaderboard(db, { scope = 'daily', diveKey }) {
   }
   return result?.results || [];
 }
+
+function mapGeneratedRow(row) {
+  if (!row) return null;
+  let featuredKrillion = { answer: '', funFact: '' };
+  let answers = [];
+  let constraints = {};
+  try {
+    featuredKrillion = JSON.parse(row.featured_krillion_json || '{}');
+  } catch {
+    featuredKrillion = { answer: '', funFact: '' };
+  }
+  try {
+    answers = JSON.parse(row.answers_json || '[]');
+  } catch {
+    answers = [];
+  }
+  try {
+    constraints = JSON.parse(row.constraints_json || '{}');
+  } catch {
+    constraints = {};
+  }
+  return {
+    id: row.id,
+    packId: row.pack_id,
+    category: row.category,
+    question: row.question,
+    hint: row.hint || '',
+    timerSeconds: 25,
+    featuredKrillion,
+    answers,
+    constraints,
+    verifier: { type: 'ai_only' },
+    isGenerated: true,
+    createdAt: row.created_at,
+  };
+}
+
+export async function countGeneratedPrompts(db) {
+  if (!db) return 0;
+  const row = await db
+    .prepare(`SELECT COUNT(*) AS cnt FROM generated_prompts`)
+    .first();
+  return Number(row?.cnt) || 0;
+}
+
+export async function getGeneratedPrompts(db, limit = 600) {
+  if (!db) return [];
+  const safeLimit = Math.min(1000, Math.max(1, Number(limit) || 600));
+  const result = await db
+    .prepare(
+      `SELECT id, pack_id, category, question, hint, featured_krillion_json, answers_json, constraints_json, created_at
+       FROM generated_prompts
+       ORDER BY created_at DESC
+       LIMIT ?`
+    )
+    .bind(safeLimit)
+    .all();
+  return (result?.results || []).map(mapGeneratedRow).filter(Boolean);
+}
+
+export async function getGeneratedPromptById(db, id) {
+  if (!db || !id) return null;
+  const row = await db
+    .prepare(
+      `SELECT id, pack_id, category, question, hint, featured_krillion_json, answers_json, constraints_json, created_at
+       FROM generated_prompts
+       WHERE id = ?`
+    )
+    .bind(id)
+    .first();
+  return mapGeneratedRow(row);
+}
+
+export async function insertGeneratedPrompt(db, prompt) {
+  if (!db || !prompt) return false;
+  await db
+    .prepare(
+      `INSERT INTO generated_prompts
+        (id, pack_id, category, question, question_norm, hint, featured_krillion_json, answers_json, constraints_json)
+       VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+       ON CONFLICT(question_norm) DO NOTHING`
+    )
+    .bind(
+      prompt.id,
+      prompt.packId,
+      prompt.category,
+      prompt.question,
+      prompt.questionNorm,
+      prompt.hint || '',
+      JSON.stringify(prompt.featuredKrillion || {}),
+      JSON.stringify(prompt.answers || []),
+      JSON.stringify(prompt.constraints || {})
+    )
+    .run();
+  return true;
+}
+

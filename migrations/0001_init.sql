@@ -26,6 +26,22 @@ CREATE TABLE IF NOT EXISTS learned_answers (
   PRIMARY KEY (prompt_id, answer_key)
 );
 
+CREATE TABLE IF NOT EXISTS generated_prompts (
+  id TEXT PRIMARY KEY,
+  pack_id TEXT NOT NULL,
+  category TEXT NOT NULL,
+  question TEXT NOT NULL,
+  question_norm TEXT NOT NULL UNIQUE,
+  hint TEXT NOT NULL DEFAULT '',
+  featured_krillion_json TEXT NOT NULL,
+  answers_json TEXT NOT NULL,
+  constraints_json TEXT NOT NULL DEFAULT '{}',
+  created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+
+CREATE INDEX IF NOT EXISTS idx_generated_prompts_pack
+  ON generated_prompts (pack_id, created_at DESC);
+
 CREATE TABLE IF NOT EXISTS dive_sessions (
   id TEXT PRIMARY KEY,
   mode TEXT NOT NULL,
